@@ -236,6 +236,10 @@ type runOpts struct {
 	stdin    string
 	terminal bool
 	ctx      context.Context
+	// stdinReader replaces stdin when set.
+	stdinReader io.Reader
+	// stderr, when set, receives standard error instead of the result.
+	stderr io.Writer
 }
 
 type result struct {
@@ -272,16 +276,24 @@ func runWith(t *testing.T, env map[string]string, opts runOpts) result {
 	}
 	clock := &fakeClock{now: time.Now()}
 	var stdout, stderr bytes.Buffer
+	var stdinReader io.Reader = strings.NewReader(stdin)
+	if opts.stdinReader != nil {
+		stdinReader = opts.stdinReader
+	}
+	var stderrWriter io.Writer = &stderr
+	if opts.stderr != nil {
+		stderrWriter = opts.stderr
+	}
 	code := Run(ctx, Environment{
 		Args: args,
 		LookupEnv: func(name string) (string, bool) {
 			value, ok := env[name]
 			return value, ok
 		},
-		Stdin:           strings.NewReader(stdin),
+		Stdin:           stdinReader,
 		StdinIsTerminal: opts.terminal,
 		Stdout:          &stdout,
-		Stderr:          &stderr,
+		Stderr:          stderrWriter,
 		Clock:           clock,
 	})
 	out := result{code: code, stdout: stdout.String(), stderr: stderr.String(), clock: clock}

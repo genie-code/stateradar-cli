@@ -20,6 +20,9 @@ func TestSanitize(t *testing.T) {
 		{"invalid UTF-8", "a\xffb\xc3", `a\xffb\xc3`},
 		{"8-bit CSI byte", "a\x9b31m", `a\x9b31m`},
 		{"backslash kept", `C:\path`, `C:\path`},
+		{"last C0 and first printable", "\x1f ", `\x1f `},
+		{"last C1 and first after it", "\u009f\u00a0", `\u009f` + "\u00a0"},
+		{"first C1", "~\u0080", `~\u0080`},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

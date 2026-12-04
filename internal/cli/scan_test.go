@@ -32,7 +32,7 @@ func TestScan_HappyPathPollsAndReportsFindings(t *testing.T) {
 		"checked 4 of 5 resource types (0 failed, 1 unsupported)",
 		"resources compared: 12, drifted: 2",
 		"unsupported types: 1 (random_id)",
-		"open drift records of project 7 (status detected, from this scan and earlier ones): 2",
+		"detected drift records of project 7 (from this scan and earlier ones; acknowledged ones are not listed): 2",
 		"critical (1)\n  aws_s3_bucket logs [region eu-west-1, id logs-bucket]: modified\n    acl: private -> public-read\n",
 		"medium (1)\n  aws_s3_bucket assets",
 		"result: completed (exit 0)",
@@ -155,8 +155,12 @@ func TestScan_ExitCodes(t *testing.T) {
 			if got := len(api.requests(http.MethodGet, "/api/v1/drift")) == 1; got != readFindings {
 				t.Errorf("read findings %v, want %v", got, readFindings)
 			}
-			if partialWarned := strings.Contains(r.stderr, "ended partial"); partialWarned != (tt.wantOutcome == outcomePartial) {
+			if partialWarned := strings.Contains(r.stderr, "warning: scan 9 ended partial"); partialWarned != (tt.wantOutcome == outcomePartial) {
 				t.Errorf("partial warning %v for outcome %s; stderr:\n%s", partialWarned, tt.wantOutcome, r.stderr)
+			}
+			uncertified := strings.Contains(r.stderr, "scan 9 ended partial: some resource types were not fully checked, so --fail-on-drift cannot certify that there is no drift")
+			if uncertified != (tt.wantOutcome == outcomeIncomplete) {
+				t.Errorf("incomplete explained %v for outcome %s; stderr:\n%s", uncertified, tt.wantOutcome, r.stderr)
 			}
 		})
 	}
@@ -284,7 +288,7 @@ func TestScan_FailedTypesAndTruncatedFindings(t *testing.T) {
 
 	for _, want := range []string{
 		"failed types:\n  aws_lambda_function (throttled, timeout)\n  aws_sqs_queue (access_denied)\n",
-		"3 more open drift records not shown",
+		"3 more detected drift records not shown",
 	} {
 		if !strings.Contains(r.stdout, want) {
 			t.Errorf("stdout lacks %q:\n%s", want, r.stdout)
@@ -313,7 +317,7 @@ func TestScan_FindingsThatCannotBeReadFailACleanRun(t *testing.T) {
 				args = append(args, "--fail-on-drift")
 			}
 			r := api.run(t, runOpts{args: args})
-			if r.code != tt.want || !strings.Contains(r.stderr, "reading the open drift records") {
+			if r.code != tt.want || !strings.Contains(r.stderr, "reading the detected drift records") {
 				t.Errorf("exit %d, want %d; stderr:\n%s", r.code, tt.want, r.stderr)
 			}
 		})
@@ -357,7 +361,7 @@ func TestScan_DriftPagesAreBounded(t *testing.T) {
 	if got := len(api.requests(http.MethodGet, "/api/v1/drift")); got != 5 {
 		t.Errorf("read %d pages, want 5", got)
 	}
-	if !strings.Contains(r.stdout, "low (1000)") || !strings.Contains(r.stdout, "500 more open drift records not shown") {
+	if !strings.Contains(r.stdout, "low (1000)") || !strings.Contains(r.stdout, "500 more detected drift records not shown") {
 		t.Errorf("stdout tail:\n%s", r.stdout[max(0, len(r.stdout)-300):])
 	}
 }

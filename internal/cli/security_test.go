@@ -8,6 +8,8 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+
+	"github.com/genie-code/stateradar-cli/internal/redact"
 )
 
 // outsider is a second server that must never be reached.
@@ -177,7 +179,7 @@ func TestSecurity_ServerErrorTextIsNeutralized(t *testing.T) {
 			accepted(1),
 		}
 		r := api.run(t, runOpts{args: []string{"scan"}})
-		if r.code != ExitOK || !strings.Contains(r.stderr, `slow\x1b[2Jdown `+redactedToken) {
+		if r.code != ExitOK || !strings.Contains(r.stderr, `slow\x1b[2Jdown `+redact.Placeholder) {
 			t.Errorf("exit %d, stderr:\n%q", r.code, r.stderr)
 		}
 		assertInert(t, r.stderr)
@@ -205,7 +207,7 @@ func TestSecurity_TokenTheServerEchoesIsRedacted(t *testing.T) {
 	for _, format := range []string{"text", "json"} {
 		t.Run(format, func(t *testing.T) {
 			r := api.run(t, runOpts{args: []string{"scan", "--wait", "--format", format}})
-			if r.code != ExitOK || !strings.Contains(r.stdout, "named "+redactedToken) {
+			if r.code != ExitOK || !strings.Contains(r.stdout, "named "+redact.Placeholder) {
 				t.Errorf("exit %d, stdout:\n%s", r.code, r.stdout)
 			}
 		})
@@ -213,7 +215,7 @@ func TestSecurity_TokenTheServerEchoesIsRedacted(t *testing.T) {
 	t.Run("in an error", func(t *testing.T) {
 		api.upload = []reply{{status: http.StatusBadRequest, body: errorBody("you sent Bearer " + testToken)}}
 		r := api.run(t, runOpts{})
-		if r.code != ExitError || !strings.Contains(r.stderr, "you sent Bearer "+redactedToken) {
+		if r.code != ExitError || !strings.Contains(r.stderr, "you sent Bearer "+redact.Placeholder) {
 			t.Errorf("exit %d, stderr:\n%s", r.code, r.stderr)
 		}
 	})
@@ -291,10 +293,24 @@ func TestSecurity_ArgumentValuesAreNeverRepeated(t *testing.T) {
 		{"scan", "--format", testToken},
 		{"scan", "--api-url", "https://" + testToken + "@example.com"},
 		{"scan", "x", testToken},
+		// Not token-shaped, so redaction does not hide a repeat: only the
+		// rule that errors repeat no value keeps these out.
+		{"scan", "--token", argSentinel},
+		{"scan", "-" + argSentinel},
+		{"scan", "--" + argSentinel + "=x"},
+		{"scan", "--wait=" + argSentinel},
+		{"scan", "--project", argSentinel},
+		{"scan", "--timeout", argSentinel},
+		{"scan", "--format", argSentinel},
+		{"scan", "--api-url", "https://" + argSentinel + "@example.com"},
+		{"scan", "x", argSentinel},
 	} {
 		r := api.run(t, runOpts{args: args, unset: []string{envAuth}})
 		if r.code != ExitError {
 			t.Errorf("%q: exit %d, want 1", args[1], r.code)
+		}
+		if strings.Contains(r.output(), argSentinel) {
+			t.Errorf("%q: the output repeats the value:\n%s", args, r.stderr)
 		}
 	}
 	if n := len(api.all()); n != 0 {

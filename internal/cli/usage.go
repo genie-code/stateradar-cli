@@ -14,9 +14,9 @@ const scanUsage = `Usage: stateradar scan [flags] [STATEFILE]
 
 Uploads a Terraform or OpenTofu state (format version 4, the output of
 terraform state pull or tofu state pull, not show -json) for a drift scan of
-one project. STATEFILE is a path; "-", or no STATEFILE when standard input is
-not a terminal, reads the state from standard input. Flags go before
-STATEFILE. The state is held in memory only, never written to disk, and never
+one project. STATEFILE is a path to a regular file or a pipe; "-", or no
+STATEFILE when standard input is not a terminal, reads the state from
+standard input. Flags go before STATEFILE. The state is held in memory only, never written to disk, and never
 printed.
 
 Flags:
@@ -24,17 +24,18 @@ Flags:
   --api-url URL         the StateRadar deployment (or STATERADAR_API_URL;
                         default https://app.stateradar.io). The API is under
                         /api/v1 of it. https is required; plain http is
-                        accepted only for localhost and loopback addresses,
-                        for local development.
-  --token-file PATH     read the API token from the first line of PATH
-                        (otherwise STATERADAR_API_TOKEN). There is no flag
-                        that takes the token itself: command lines show up
-                        in process lists and shell history.
+                        accepted only for loopback addresses, such as
+                        localhost, 127.0.0.1 and ::1, for local development.
+  --token-file PATH     read the API token from the first line of PATH, a
+                        regular file (otherwise STATERADAR_API_TOKEN). There
+                        is no flag that takes the token itself: command
+                        lines show up in process lists and shell history.
   --wait                wait for the scan to end and report its result and
-                        the project's open drift records
+                        the project's detected drift records
   --fail-on-drift       exit 2 when the scan found drift (needs --wait)
-  --timeout DURATION    budget for the whole run, retries and waiting
-                        included, such as 90s or 15m (default 15m)
+  --timeout DURATION    budget for the whole run, reading the input, retries
+                        and waiting included, such as 90s or 15m (default
+                        15m)
   --format text|json    how the result is written to standard output
                         (default text); progress and warnings always go to
                         standard error

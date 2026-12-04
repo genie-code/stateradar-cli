@@ -112,6 +112,9 @@ func writeUnsupported(b *strings.Builder, c *Coverage, u *UnsupportedTypes) {
 	if u != nil && len(u.Types) > 0 {
 		fmt.Fprintf(b, " (%s)", cleanList(u.Types, maxShownUnsupported))
 	}
+	if u != nil && u.Truncated {
+		b.WriteString("; the server listed only some of their names")
+	}
 	b.WriteString("\n")
 }
 
@@ -130,15 +133,18 @@ func cleanList(list []string, limit int) string {
 }
 
 func writeFindings(b *strings.Builder, projectID uint64, f *Findings) {
-	fmt.Fprintf(b, "\nopen drift records of project %d (status detected, from this scan and earlier ones): %d\n", projectID, f.Total)
+	fmt.Fprintf(b, "\ndetected drift records of project %d (from this scan and earlier ones; acknowledged ones are not listed): %d\n", projectID, f.Total)
 	for _, group := range groupBySeverity(f.Records) {
 		fmt.Fprintf(b, "%s (%d)\n", Clean(group.severity, maxNameRunes), len(group.findings))
 		for _, finding := range group.findings {
 			writeFinding(b, finding)
 		}
 	}
-	if hidden := f.Total - len(f.Records); hidden > 0 {
-		fmt.Fprintf(b, "%d more open drift records not shown\n", hidden)
+	switch hidden := f.Total - len(f.Records); {
+	case hidden == 1:
+		b.WriteString("1 more detected drift record not shown\n")
+	case hidden > 1:
+		fmt.Fprintf(b, "%d more detected drift records not shown\n", hidden)
 	}
 }
 

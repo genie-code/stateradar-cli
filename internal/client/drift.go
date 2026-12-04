@@ -9,16 +9,17 @@ import (
 	"github.com/genie-code/stateradar-cli/internal/api"
 )
 
-// The open drift records read for a report: pages of the API's largest size,
+// The detected drift records read for a report: pages of the API's largest size,
 // at most maxDriftPages of them.
 const (
 	driftPageSize = 200
 	maxDriftPages = 5
 )
 
-// OpenDrift reads the open drift records (status detected) of projectID, at
-// most maxDriftPages pages, and returns them with the total the API counts.
-// They are the project's records, from every scan, not only the last one.
+// OpenDrift reads the detected drift records of projectID (status detected:
+// open and not acknowledged), at most maxDriftPages pages, and returns them
+// with the total the API counts. They are the project's records, from every
+// scan, not only the last one.
 func (c *Client) OpenDrift(ctx context.Context, projectID uint64) (api.DriftPage, error) {
 	found := api.DriftPage{Records: []api.DriftRecord{}}
 	seen := map[uint64]bool{}

@@ -1,13 +1,17 @@
 package cli
 
 import (
-	"bufio"
+	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"runtime"
 	"strings"
+
+	"github.com/genie-code/stateradar-cli/internal/input"
 )
 
 // The shape of an API token (stateradar-api internal/auth/apitoken.go): the
@@ -15,17 +19,24 @@ import (
 const (
 	tokenPrefix     = "sr_"
 	tokenBodyLength = 43
-	// maxTokenFileBytes bounds what is read from a token file.
+	// maxTokenFileBytes bounds what is read from a token file; a first line
+	// longer than that is refused.
 	maxTokenFileBytes = 4096
+)
+
+var (
+	errTokenFileNotRegular = errors.New("the token file is not a regular file")
+	errTokenLineTooLong    = fmt.Errorf("the token file's first line is longer than %d bytes", maxTokenFileBytes)
 )
 
 // readToken returns the API token: the first line of tokenFile when one is
 // given, else STATERADAR_API_TOKEN. warn receives a warning about a token
-// file others can read. No error and no warning holds the token.
-func readToken(tokenFile string, lookup func(string) string, warn func(string)) (string, error) {
+// file others can read. No error and no warning holds the token or the path.
+// Reading the file gives up when ctx ends.
+func readToken(ctx context.Context, tokenFile string, lookup func(string) string, warn func(string)) (string, error) {
 	var token, source string
 	if tokenFile != "" {
-		read, err := readTokenFile(tokenFile, warn)
+		read, err := readTokenFile(ctx, tokenFile, warn)
 		if err != nil {
 			return "", err
 		}
@@ -44,38 +55,78 @@ func readToken(tokenFile string, lookup func(string) string, warn func(string)) 
 	return token, nil
 }
 
-func readTokenFile(path string, warn func(string)) (string, error) {
-	f, err := os.Open(path) //nolint:gosec // reason: reading the file the user named is what --token-file is for
+// readTokenFile returns the first line of a token file. Only a regular file
+// is read: a FIFO or a device could block or never end. The check runs
+// before the file is opened, since opening a FIFO blocks, and again on the
+// open file.
+func readTokenFile(ctx context.Context, path string, warn func(string)) (string, error) {
+	info, err := os.Stat(path)
 	if err != nil {
-		return "", fmt.Errorf("reading the token file: %w", err)
+		return "", input.FileError("the token file", err)
 	}
-	line, readErr := firstLine(f, warn)
-	closeErr := f.Close()
-	if readErr != nil {
-		return "", readErr
+	if !info.Mode().IsRegular() {
+		return "", errTokenFileNotRegular
 	}
-	if closeErr != nil {
-		return "", fmt.Errorf("closing the token file: %w", closeErr)
-	}
-	return line, nil
-}
-
-// firstLine reads the first line of a token file, warning when the file can
-// be read by its group or by others. The mode comes from the open file, so it
-// is the file that is read.
-func firstLine(f *os.File, warn func(string)) (string, error) {
-	info, err := f.Stat()
+	read, err := input.Under(ctx, func() (tokenFileRead, error) { return firstLine(path) })
 	if err != nil {
-		return "", fmt.Errorf("reading the token file: %w", err)
+		return "", err
 	}
-	if runtime.GOOS != "windows" && info.Mode().Perm()&0o077 != 0 {
+	if runtime.GOOS != "windows" && read.perm&0o077 != 0 {
 		warn("warning: the token file can be read by other users; restrict it with chmod 600")
 	}
-	line, err := bufio.NewReader(io.LimitReader(f, maxTokenFileBytes)).ReadString('\n')
-	if err != nil && !errors.Is(err, io.EOF) {
-		return "", fmt.Errorf("reading the token file: %w", err)
+	return read.line, nil
+}
+
+// tokenFileRead is what firstLine found: the line, and the mode of the file
+// it came from, so the warning is about the file that was read.
+type tokenFileRead struct {
+	line string
+	perm fs.FileMode
+}
+
+func firstLine(path string) (tokenFileRead, error) {
+	f, err := os.Open(path) //nolint:gosec // reason: reading the file the user named is what --token-file is for
+	if err != nil {
+		return tokenFileRead{}, input.FileError("the token file", err)
 	}
-	return line, nil
+	read, err := readFirstLine(f)
+	closeErr := f.Close()
+	if err != nil {
+		return tokenFileRead{}, err
+	}
+	if closeErr != nil {
+		return tokenFileRead{}, input.FileError("the token file", closeErr)
+	}
+	return read, nil
+}
+
+func readFirstLine(f *os.File) (tokenFileRead, error) {
+	info, err := f.Stat()
+	if err != nil {
+		return tokenFileRead{}, input.FileError("the token file", err)
+	}
+	if !info.Mode().IsRegular() {
+		return tokenFileRead{}, errTokenFileNotRegular
+	}
+	line, err := firstLineOf(f)
+	if err != nil {
+		return tokenFileRead{}, err
+	}
+	return tokenFileRead{line: line, perm: info.Mode().Perm()}, nil
+}
+
+// firstLineOf reads at most maxTokenFileBytes and one byte more from r, and
+// returns the first line, refusing one that does not end within them.
+func firstLineOf(r io.Reader) (string, error) {
+	data, err := io.ReadAll(io.LimitReader(r, maxTokenFileBytes+1))
+	if err != nil {
+		return "", input.FileError("the token file", err)
+	}
+	line, _, found := bytes.Cut(data, []byte("\n"))
+	if !found && len(data) > maxTokenFileBytes {
+		return "", errTokenLineTooLong
+	}
+	return string(line), nil
 }
 
 func wellFormedToken(token string) bool {

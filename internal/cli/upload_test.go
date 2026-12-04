@@ -112,9 +112,17 @@ func TestUpload_StateFromFileAndStdin(t *testing.T) {
 
 func TestUpload_EmptyInputIsRefused(t *testing.T) {
 	api := newFakeAPI(t)
-	r := api.run(t, runOpts{args: []string{"scan", os.DevNull}})
+	empty := filepath.Join(t.TempDir(), "empty")
+	if err := os.WriteFile(empty, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	r := api.run(t, runOpts{args: []string{"scan", empty}})
 	if r.code != ExitError || !strings.Contains(r.stderr, "the state input is empty") || len(api.all()) != 0 {
 		t.Errorf("exit %d, stderr:\n%s", r.code, r.stderr)
+	}
+	r = api.run(t, runOpts{args: []string{"scan", os.DevNull}})
+	if r.code != ExitError || !strings.Contains(r.stderr, "the state file is not a regular file or a pipe") || len(api.all()) != 0 {
+		t.Errorf("a device: exit %d, stderr:\n%s", r.code, r.stderr)
 	}
 }
 

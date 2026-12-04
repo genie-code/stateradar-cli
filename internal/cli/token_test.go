@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"errors"
 	"flag"
 	"net/http"
 	"os"
@@ -11,6 +12,10 @@ import (
 )
 
 const otherToken = "sr_OTHERtoken0123456789abcdefghijklmnopqrstu"
+
+// dashedValue is well formed and uses both characters base64url adds to the
+// alphanumerics.
+const dashedValue = "sr_DASHED-token_0123-4567_89abcdefghijklmnopqr"
 
 func writeTokenFile(t *testing.T, content string, mode os.FileMode) string {
 	t.Helper()
@@ -57,6 +62,8 @@ func TestToken_FromAFile(t *testing.T) {
 		{"with CRLF", testToken + "\r\n", 0o600, false},
 		{"readable by others", testToken + "\n", 0o644, true},
 		{"readable by the group", testToken + "\n", 0o640, true},
+		{"then more than the cap", testToken + "\n" + strings.Repeat("junk ", maxTokenFileBytes), 0o600, false},
+		{"a line just under the cap", strings.Repeat(" ", maxTokenFileBytes-len(testToken)-1) + testToken + "\n", 0o600, false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -77,8 +84,19 @@ func TestToken_FromAFile(t *testing.T) {
 	}
 }
 
+// body43 is a token body of exactly 43 bytes ending in bad, so the length
+// check passes and only the alphabet check can refuse it.
+func body43(bad string) string {
+	return tokenPrefix + "SENTINEL" + strings.Repeat("q", tokenBodyLength-len("SENTINEL")-len(bad)) + bad
+}
+
 func TestToken_RefusedLocally(t *testing.T) {
 	malformed := []struct{ name, token string }{
+		{"a dot, 43 long", body43(".q")},
+		{"padding, 43 long", body43("=")},
+		{"a space inside, 43 long", body43(" q")},
+		{"non-ASCII, 43 bytes", body43("\u00e9")},
+		{"a plus, 43 long", body43("+q")},
 		{"short", "sr_SENTINELshort"},
 		{"long", testToken + "x"},
 		{"no prefix", "xx_SENTINELtoken0123456789abcdefghijklmnopqrst"},
@@ -88,6 +106,11 @@ func TestToken_RefusedLocally(t *testing.T) {
 	}
 	for _, tt := range malformed {
 		t.Run(tt.name, func(t *testing.T) {
+			if strings.HasSuffix(tt.name, "43 long") || strings.HasSuffix(tt.name, "43 bytes") {
+				if body, _ := strings.CutPrefix(tt.token, tokenPrefix); len(body) != tokenBodyLength {
+					t.Fatalf("the body is %d bytes, want %d", len(body), tokenBodyLength)
+				}
+			}
 			for _, source := range []string{"env", "file"} {
 				api := newFakeAPI(t)
 				opts := runOpts{env: map[string]string{envAuth: tt.token}}
@@ -104,6 +127,9 @@ func TestToken_RefusedLocally(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestToken_RefusedBeforeAnyRequest(t *testing.T) {
 	t.Run("missing", func(t *testing.T) {
 		api := newFakeAPI(t)
 		r := api.run(t, runOpts{unset: []string{envAuth}})
@@ -114,7 +140,29 @@ func TestToken_RefusedLocally(t *testing.T) {
 	t.Run("unreadable file", func(t *testing.T) {
 		api := newFakeAPI(t)
 		r := api.run(t, runOpts{args: []string{"scan", "--token-file", filepath.Join(t.TempDir(), "absent")}})
-		if r.code != ExitError || !strings.Contains(r.stderr, "reading the token file") || len(api.all()) != 0 {
+		if r.code != ExitError || !strings.Contains(r.stderr, "reading the token file: no such file or directory") || len(api.all()) != 0 {
+			t.Errorf("exit %d, stderr:\n%s", r.code, r.stderr)
+		}
+	})
+	t.Run("a directory", func(t *testing.T) {
+		api := newFakeAPI(t)
+		r := api.run(t, runOpts{args: []string{"scan", "--token-file", t.TempDir()}})
+		if r.code != ExitError || !strings.Contains(r.stderr, "the token file is not a regular file") || len(api.all()) != 0 {
+			t.Errorf("exit %d, stderr:\n%s", r.code, r.stderr)
+		}
+	})
+	t.Run("a device", func(t *testing.T) {
+		api := newFakeAPI(t)
+		r := api.run(t, runOpts{args: []string{"scan", "--token-file", os.DevNull}})
+		if r.code != ExitError || !strings.Contains(r.stderr, "the token file is not a regular file") || len(api.all()) != 0 {
+			t.Errorf("exit %d, stderr:\n%s", r.code, r.stderr)
+		}
+	})
+	t.Run("a first line longer than the cap", func(t *testing.T) {
+		api := newFakeAPI(t)
+		path := writeTokenFile(t, strings.Repeat("x", maxTokenFileBytes+500), 0o600)
+		r := api.run(t, runOpts{args: []string{"scan", "--token-file", path}})
+		if r.code != ExitError || !strings.Contains(r.stderr, "the token file's first line is longer than 4096 bytes") || len(api.all()) != 0 {
 			t.Errorf("exit %d, stderr:\n%s", r.code, r.stderr)
 		}
 	})
@@ -202,5 +250,47 @@ func TestCommands_HelpAndVersion(t *testing.T) {
 		if r.code != tt.code || !strings.Contains(r.stdout, tt.stdoutHas) || !strings.Contains(r.stderr, tt.stderrHas) || (tt.stdoutNone && r.stdout != "") {
 			t.Errorf("%v: exit %d, stdout:\n%s\nstderr:\n%s", tt.args, r.code, r.stdout, r.stderr)
 		}
+	}
+}
+
+func TestToken_DashAndUnderscoreAreAccepted(t *testing.T) {
+	for _, source := range []string{"env", "file"} {
+		t.Run(source, func(t *testing.T) {
+			api := newFakeAPI(t)
+			api.upload = []reply{accepted(1)}
+			opts := runOpts{args: []string{"scan"}, env: map[string]string{envAuth: dashedValue}}
+			if source == "file" {
+				opts = runOpts{args: []string{"scan", "--token-file", writeTokenFile(t, dashedValue+"\n", 0o600)}, unset: []string{envAuth}}
+			}
+			r := api.run(t, opts)
+			if got := authHeaders(api); r.code != ExitOK || !slices.Equal(got, []string{"Bearer " + dashedValue}) {
+				t.Errorf("exit %d, %d requests; stderr:\n%s", r.code, len(got), r.stderr)
+			}
+		})
+	}
+}
+
+// endless hands out bytes for ever, but fails once more than limit were
+// taken, so a reader without a bound fails instead of filling memory.
+type endless struct {
+	taken, limit int
+}
+
+func (e *endless) Read(p []byte) (int, error) {
+	if e.taken > e.limit {
+		return 0, errors.New("read past the bound")
+	}
+	for i := range p {
+		p[i] = 'x'
+	}
+	e.taken += len(p)
+	return len(p), nil
+}
+
+func TestToken_FileReadIsBounded(t *testing.T) {
+	r := &endless{limit: 1 << 20}
+	_, err := firstLineOf(r)
+	if !errors.Is(err, errTokenLineTooLong) || r.taken > maxTokenFileBytes+1 {
+		t.Errorf("error %v after %d bytes, want errTokenLineTooLong after at most %d", err, r.taken, maxTokenFileBytes+1)
 	}
 }

@@ -4,9 +4,11 @@
 package input
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 )
 
@@ -26,6 +28,9 @@ var (
 	ErrEmpty = errors.New("the state input is empty")
 	// ErrTooLarge is an input over MaxStateBytes.
 	ErrTooLarge = fmt.Errorf("the state input is larger than %d MiB", MaxStateBytes>>20)
+	// ErrNotStateFile is a STATEFILE that is neither a regular file nor a
+	// pipe, such as a directory or a device.
+	ErrNotStateFile = errors.New("the state file is not a regular file or a pipe")
 )
 
 // Source says where the state comes from: Path, or standard input when Path
@@ -36,33 +41,65 @@ type Source struct {
 	StdinIsTerminal bool
 }
 
-// Read returns the whole state, at most MaxStateBytes.
-func Read(src Source) ([]byte, error) {
+// Read returns the whole state, at most MaxStateBytes. It gives up with ctx's
+// error when ctx ends first, however long the input takes (see Under). A
+// STATEFILE may be a regular file or a pipe, so process substitution
+// (<(terraform state pull)) works; anything else is refused before it is
+// opened. No error repeats the path.
+func Read(ctx context.Context, src Source) ([]byte, error) {
 	switch {
 	case src.Path == "-", src.Path == "" && !src.StdinIsTerminal:
-		return readCapped(src.Stdin)
+		return Under(ctx, func() ([]byte, error) { return readCapped(src.Stdin) })
 	case src.Path == "":
 		return nil, ErrNoInput
 	}
-	f, err := os.Open(src.Path)
+	info, err := os.Stat(src.Path)
 	if err != nil {
-		return nil, fmt.Errorf("reading the state file: %w", err)
+		return nil, FileError("the state file", err)
 	}
-	data, readErr := readCapped(f)
+	if !stateFileMode(info.Mode()) {
+		return nil, ErrNotStateFile
+	}
+	return Under(ctx, func() ([]byte, error) { return readStateFile(src.Path) })
+}
+
+func stateFileMode(mode fs.FileMode) bool {
+	return mode.IsRegular() || mode&fs.ModeNamedPipe != 0
+}
+
+// readStateFile opens, checks and reads the state file. The check is
+// repeated on the open file, which may not be the file Read looked at.
+func readStateFile(path string) ([]byte, error) {
+	f, err := os.Open(path) //nolint:gosec // reason: reading the file the user named is what STATEFILE is for
+	if err != nil {
+		return nil, FileError("the state file", err)
+	}
+	data, err := checkAndRead(f)
 	closeErr := f.Close()
-	if readErr != nil {
-		return nil, readErr
+	if err != nil {
+		return nil, err
 	}
 	if closeErr != nil {
-		return nil, fmt.Errorf("closing the state file: %w", closeErr)
+		return nil, FileError("the state file", closeErr)
 	}
 	return data, nil
+}
+
+func checkAndRead(f *os.File) ([]byte, error) {
+	info, err := f.Stat()
+	if err != nil {
+		return nil, FileError("the state file", err)
+	}
+	if !stateFileMode(info.Mode()) {
+		return nil, ErrNotStateFile
+	}
+	return readCapped(f)
 }
 
 func readCapped(r io.Reader) ([]byte, error) {
 	data, err := io.ReadAll(io.LimitReader(r, maxBytes+1))
 	if err != nil {
-		return nil, fmt.Errorf("reading the state: %w", err)
+		return nil, FileError("the state", err)
 	}
 	switch {
 	case int64(len(data)) > maxBytes:
@@ -71,4 +108,43 @@ func readCapped(r io.Reader) ([]byte, error) {
 		return nil, ErrEmpty
 	}
 	return data, nil
+}
+
+// Under runs read in a goroutine of its own and returns its result, or ctx's
+// error as soon as ctx ends. A read blocked on a pipe, a FIFO or a terminal,
+// or an open of a FIFO nobody writes to, cannot be interrupted, so it is left
+// behind to finish or to end with the process; read must therefore keep to
+// memory of its own, and it never blocks on handing over its result.
+func Under[T any](ctx context.Context, read func() (T, error)) (T, error) {
+	var zero T
+	if err := ctx.Err(); err != nil {
+		return zero, err
+	}
+	type result struct {
+		value T
+		err   error
+	}
+	done := make(chan result, 1)
+	go func() {
+		value, err := read()
+		done <- result{value, err}
+	}()
+	select {
+	case r := <-done:
+		return r.value, r.err
+	case <-ctx.Done():
+		return zero, ctx.Err()
+	}
+}
+
+// FileError restates an error about a file the user named without the path,
+// which can be anything that was typed in its place, such as a token: what
+// is the file it is about, and the cause is kept (errors.Is still matches
+// fs.ErrNotExist and fs.ErrPermission).
+func FileError(what string, err error) error {
+	var pathErr *fs.PathError
+	if errors.As(err, &pathErr) {
+		return fmt.Errorf("reading %s: %w", what, pathErr.Err)
+	}
+	return fmt.Errorf("%s could not be read", what)
 }

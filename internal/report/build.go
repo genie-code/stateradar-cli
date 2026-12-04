@@ -39,7 +39,8 @@ func FromScan(scan api.Scan) Scan {
 	return out
 }
 
-// FromDrift is the report's view of the open drift records read, of total.
+// FromDrift is the report's view of the detected drift records read, of
+// total.
 func FromDrift(records []api.DriftRecord, total int) *Findings {
 	findings := &Findings{Total: total, Records: make([]Finding, 0, len(records))}
 	for _, record := range records {

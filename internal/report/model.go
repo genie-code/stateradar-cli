@@ -9,8 +9,9 @@ type Report struct {
 	Scan Scan `json:"scan"`
 	// Waited says whether the run waited for the scan to end (--wait).
 	Waited bool `json:"waited"`
-	// Findings is nil when no findings were read: without --wait, or for a
-	// scan that ended failed or cancelled.
+	// Findings is nil when no findings were read: without --wait, for a scan
+	// that ended failed or cancelled, and when reading them failed
+	// (FindingsError says why).
 	Findings *Findings `json:"findings"`
 	// FindingsError says why the findings could not be read, when they could
 	// not.
@@ -61,16 +62,17 @@ type UnsupportedTypes struct {
 	Truncated bool     `json:"truncated"`
 }
 
-// Findings are the project's open drift records (status detected), from this
-// scan and earlier ones alike, as far as they were read.
+// Findings are the project's detected drift records (status detected, not
+// acknowledged or resolved), from this scan and earlier ones alike, as far as
+// they were read.
 type Findings struct {
-	// Total is how many open records the project has; Records holds those
-	// read, so Total minus len(Records) were not shown.
+	// Total is how many detected records the project has; Records holds
+	// those read, so Total minus len(Records) were not shown.
 	Total   int       `json:"total"`
 	Records []Finding `json:"records"`
 }
 
-// Finding is one open drift record.
+// Finding is one detected drift record.
 type Finding struct {
 	ID           uint64     `json:"id"`
 	ResourceType string     `json:"resource_type"`

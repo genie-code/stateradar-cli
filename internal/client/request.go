@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/genie-code/stateradar-cli/internal/api"
+	"github.com/genie-code/stateradar-cli/internal/redact"
 )
 
 // Bounds on the answers read into memory: a drift record page holds up to
@@ -88,6 +89,9 @@ func (c *Client) do(parent context.Context, req request) (*answer, error) {
 	if int64(len(data)) > req.limit {
 		return nil, ErrTooLarge
 	}
+	// First, before any of it is decoded, cut, escaped or printed: a server
+	// can send the token back in any string, and a cut one is no longer found.
+	data = redact.JSON(data, c.token)
 	return &answer{status: resp.StatusCode, header: resp.Header, body: data}, nil
 }
 

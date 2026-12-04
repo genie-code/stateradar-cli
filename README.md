@@ -9,8 +9,8 @@ uses only the four routes such a token may call:
 
 - `POST /api/v1/drift/scan` uploads the state and starts a scan.
 - `GET /api/v1/scans/{id}` reads the scan's status.
-- `GET /api/v1/drift` lists the project's open drift records once the scan
-  ended.
+- `GET /api/v1/drift` lists the project's detected drift records once the
+  scan ended.
 - `GET /api/v1/drift/{id}` is open to tokens too, but this CLI does not call it.
 
 ## Build
@@ -33,32 +33,33 @@ stateradar version
 stateradar help
 ```
 
-STATEFILE is the state to scan. `-`, or no STATEFILE while standard input is
-not a terminal, reads it from standard input, so
-`terraform state pull | stateradar scan --wait` works. Flags go before the
-STATEFILE.
+STATEFILE is the state to scan: a regular file or a pipe, so process
+substitution (`stateradar scan <(terraform state pull)`) works too. `-`, or
+no STATEFILE while standard input is not a terminal, reads it from standard
+input, so `terraform state pull | stateradar scan --wait` works. A directory
+or a device is refused. Flags go before the STATEFILE.
 
 | Flag | Environment | Meaning |
 |------|-------------|---------|
 | `--project ID` | `STATERADAR_PROJECT_ID` | The project to scan (required). |
 | `--api-url URL` | `STATERADAR_API_URL` | The StateRadar address, default `https://app.stateradar.io`; the CLI adds `/api/v1`. |
-| `--token-file PATH` | | Read the API token from the first line of this file instead of `STATERADAR_API_TOKEN`. |
+| `--token-file PATH` | | Read the API token from the first line of this regular file instead of `STATERADAR_API_TOKEN`. |
 | `--wait` | | Wait for the scan to end and report its result. |
 | `--fail-on-drift` | | With `--wait`: exit 2 when the scan found drift. |
-| `--timeout D` | | Bound for the whole run, default `15m` (Go duration syntax). |
+| `--timeout D` | | Bound for the whole run, reading the state included, default `15m` (Go duration syntax). |
 | `--format text\|json` | | Output format, default `text`. |
 
 A flag wins over its environment variable. The API URL must be the host
-only, with `https`; plain `http` is accepted only for `localhost`,
-`127.0.0.1` and `::1`. A URL with user information, a query or a fragment
-is refused.
+only, with `https`; plain `http` is accepted only for loopback addresses,
+such as `localhost`, `127.0.0.1` and `::1`. A URL with user information, a
+query or a fragment is refused.
 
 Without `--wait`, the CLI exits once the API accepted the upload; the scan
 runs on. With `--wait`, it polls the scan every 2 seconds, backing off to
-every 10 seconds, until it ends, then reads the project's open drift records
-and prints a summary: how many resource types were checked of how many,
-the drift counts, and the open records grouped by severity. Progress goes to
-standard error, the report to standard output.
+every 10 seconds, until it ends, then reads the project's detected drift
+records and prints a summary: how many resource types were checked of how
+many, the drift counts, and the detected records grouped by severity.
+Progress goes to standard error, the report to standard output.
 
 `--format json` prints the report as one JSON document. Its shape is this
 CLI's own (`internal/report/model.go`), not the API's. When the run fails
@@ -66,9 +67,11 @@ before there is a scan result to report (exit 1), standard output stays
 empty and the error is on standard error; when only the drift records could
 not be read, the report carries `findings_error` instead of `findings`.
 
-The findings section lists the project's open records (status `detected`),
-from this scan and earlier ones, up to 1000 of them; it says how many more
-there are. Values are cut to 80 characters in text output.
+The findings section lists the project's detected records (status
+`detected`), from this scan and earlier ones, up to 1000 of them; it says how
+many more there are. Records someone acknowledged are not listed, but the
+scan still counts them as drift, so they can trip `--fail-on-drift`. Values
+are cut to 80 characters in text output.
 
 ### Exit codes
 
@@ -77,10 +80,12 @@ there are. Values are cut to 80 characters in text output.
 | 0 | Without `--wait`: the upload was accepted. With `--wait`: the scan ended `completed`, or `partial` without `--fail-on-drift`, and no gate tripped. A `partial` scan prints a warning. |
 | 1 | A usage, configuration, network or API error, a rejected token, a malformed answer, the `--timeout` running out, or an interrupt (SIGINT or SIGTERM). |
 | 2 | `--fail-on-drift` and the scan counted drift, whatever its status. |
-| 3 | The scan ended `failed` or `cancelled`, or ended `partial` under `--fail-on-drift` with no drift found, since part of the state was not compared. |
+| 3 | The scan ended `failed` or `cancelled`, or ended `partial` under `--fail-on-drift` with no drift found, since part of the state was not compared; standard error says which. |
 
-When the run is interrupted or times out after the upload, the message names
-the scan, which goes on on the server; read it later with the API.
+`--timeout` and SIGINT or SIGTERM end the run at any point, reading the
+state or the token file included. When that happens after the upload, the
+message names the scan, which goes on on the server; read it later with the
+API. A second signal kills the process at once.
 
 ### Retries
 
@@ -102,13 +107,18 @@ Create a token for the project in StateRadar; it is shown once. It is
 
 - `STATERADAR_API_TOKEN`, or
 - the first line of the file named by `--token-file`, which wins over the
-  variable.
+  variable. It must be a regular file: a pipe, a FIFO or a device is
+  refused, and a first line longer than 4096 bytes too.
 
 There is no flag that takes the token itself, so it never shows in a process
 list or a shell history. The CLI checks its shape before sending it and
 never prints it: not in errors, progress or reports, and not in the
-User-Agent or a URL. Text the server sends back is printed with the token
-replaced by `[api token]`.
+User-Agent or a URL. No error repeats a path or a value given on the command
+line. Text the server sends back is printed with the token replaced by
+`[api token]`: every answer is redacted as it arrives, before anything is
+cut or escaped, and everything written is redacted once more. Anything that
+looks like a token on the command line or in `STATERADAR_API_TOKEN` is
+redacted the same way from the first line written.
 
 A token file other users can read (any group or other permission bit) gets a
 warning on standard error, and the run goes on. Restrict it with
@@ -131,14 +141,16 @@ of that project.
   the scan id.
 - `User-Agent: stateradar-cli/<version>`.
 
-It keeps nothing: no configuration file, no cache, no log. Proxy settings
-from `HTTPS_PROXY`, `HTTP_PROXY` and `NO_PROXY` are honoured. TLS
-certificates are always verified.
+It keeps nothing: no configuration file, no cache, no log. `HTTPS_PROXY`
+and `NO_PROXY` are honoured for the https connection. `HTTP_PROXY` never
+applies: plain http goes only to loopback addresses, which Go never sends
+through a proxy. TLS certificates are always verified.
 
 Answers are read up to 1 MiB (16 MiB for a drift record page). Text from the
 server, such as resource names and error messages, has control characters,
 escape sequences, bidirectional controls and invalid UTF-8 replaced by
-visible escapes before it reaches a terminal.
+visible escapes before it reaches a terminal. In `--format json` the same
+characters are written as `\u` escapes, which decode to the same strings.
 
 The state may hold secrets. StateRadar redacts drift values that are not on
 its disclosure list, and the CLI prints only what the API returns. Note that
@@ -147,7 +159,8 @@ example a resource address.
 
 ## CI usage
 
-The CLI is a single binary that needs only network access to StateRadar. In any CI system: build or download it, set
+The CLI is a single binary that needs only network access to StateRadar.
+In any CI system: build it with `make build`, set
 `STATERADAR_API_TOKEN` from the system's secret store and
 `STATERADAR_PROJECT_ID` as a plain variable, then pipe the state into
 `stateradar scan --wait --fail-on-drift`.

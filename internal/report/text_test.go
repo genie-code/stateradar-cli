@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/genie-code/stateradar-cli/internal/api"
 )
@@ -62,8 +63,17 @@ func TestWriteText_UnsupportedTypesAreListedUpToTen(t *testing.T) {
 	if err := WriteText(&out, r); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(out.String(), "unsupported types: 40 (type_a, type_b, type_c, type_d, type_e, type_f, type_g, type_h, type_i, type_j, and 2 more)\n") {
+	if !strings.Contains(out.String(), "unsupported types: 40 (type_a, type_b, type_c, type_d, type_e, type_f, type_g, type_h, type_i, type_j, and 2 more); the server listed only some of their names\n") {
 		t.Errorf("text:\n%s", out.String())
+	}
+
+	r.Scan.UnsupportedTypes.Truncated = false
+	out.Reset()
+	if err := WriteText(&out, r); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out.String(), "and 2 more)\n") {
+		t.Errorf("an untruncated list is said to be truncated:\n%s", out.String())
 	}
 }
 
@@ -114,22 +124,66 @@ func deref(s *string) string {
 }
 
 func TestWriteJSON_IsOneDocumentWithEscapedControls(t *testing.T) {
-	r := waitedReport(Finding{ResourceName: "a\x1b[2Jb", Severity: "high", Changes: []Change{}})
+	// Every class of rune a terminal acts on, and runes just outside them.
+	name := "a\x1b[2Jb\x1f c\x7f d\u0080\u009b\u009f\u00a0e \u061c\u200e\u202e\u2066\u2069f \u2028 日本"
+	value := "v\u0085\u202ex"
+	r := waitedReport(Finding{ResourceName: name, Severity: "high", Changes: []Change{{Field: "f", Expected: &value}}})
 	var out strings.Builder
 	if err := WriteJSON(&out, r); err != nil {
 		t.Fatal(err)
 	}
-	if strings.ContainsRune(out.String(), 0x1b) || !strings.Contains(out.String(), `a\u001b[2Jb`) {
-		t.Errorf("JSON:\n%s", out.String())
+	doc := out.String()
+	for _, raw := range []rune{0x1b, 0x1f, 0x7f, 0x80, 0x85, 0x9b, 0x9f, 0x61c, 0x200e, 0x202e, 0x2066, 0x2069, 0x2028} {
+		if strings.ContainsRune(doc, raw) {
+			t.Errorf("JSON holds U+%04X raw:\n%s", raw, doc)
+		}
 	}
-	var back map[string]any
-	dec := json.NewDecoder(strings.NewReader(out.String()))
+	for _, escaped := range []string{`a\u001b[2Jb\u001f c\u007f d\u0080\u009b\u009f`, `\u202e`, `\u2069f`} {
+		if !strings.Contains(doc, escaped) {
+			t.Errorf("JSON lacks %s:\n%s", escaped, doc)
+		}
+	}
+	if !strings.Contains(doc, "\u00a0e") || !strings.Contains(doc, "日本") {
+		t.Errorf("JSON escapes what it need not:\n%s", doc)
+	}
+
+	var back Report
+	dec := json.NewDecoder(strings.NewReader(doc))
 	if err := dec.Decode(&back); err != nil || dec.More() {
-		t.Errorf("not exactly one JSON document: %v", err)
+		t.Fatalf("not exactly one JSON document: %v", err)
+	}
+	if got := back.Findings.Records[0]; got.ResourceName != name || *got.Changes[0].Expected != value {
+		t.Errorf("not lossless: %q, %q", got.ResourceName, *got.Changes[0].Expected)
+	}
+	var keys map[string]any
+	if err := json.Unmarshal([]byte(doc), &keys); err != nil {
+		t.Fatal(err)
 	}
 	for _, key := range []string{"scan", "waited", "findings", "exit_code", "outcome"} {
-		if _, ok := back[key]; !ok {
+		if _, ok := keys[key]; !ok {
 			t.Errorf("document lacks %q", key)
 		}
+	}
+}
+
+func TestWriteJSON_InvalidUTF8NeverReachesTheOutput(t *testing.T) {
+	var out strings.Builder
+	if err := WriteJSON(&out, waitedReport(Finding{ResourceName: "a\xffb\xc3", Changes: []Change{}})); err != nil {
+		t.Fatal(err)
+	}
+	if !utf8.ValidString(out.String()) || !strings.Contains(out.String(), "a\ufffdb\ufffd") {
+		t.Errorf("JSON:\n%q", out.String())
+	}
+	if got := string(escapeControls([]byte("x\xffy"))); got != `x\ufffdy` {
+		t.Errorf("escapeControls on invalid UTF-8: %q", got)
+	}
+}
+
+func TestReasonText(t *testing.T) {
+	if got := ReasonText("interrupted"); got != "interrupted: the StateRadar instance running the scan stopped before it ended; the state has to be uploaded again" {
+		t.Errorf("interrupted: %q", got)
+	}
+	if got := ReasonText("new_code\x1b"); got != `new_code\x1b (a reason this version of the CLI does not know)` {
+		t.Errorf("unknown: %q", got)
 	}
 }

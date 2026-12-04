@@ -1,6 +1,17 @@
-# Build output
+# Build output, including a binary built at the top with go build
 bin/
 dist/
+/stateradar
+
+# Keys and certificates
+*.pem
+
+# Profiles from go test -cpuprofile and friends
+*.prof
+
+# A state or token file kept around to test the CLI
+/state.json
+/token*
 
 # Test binary, built with `go test -c`, and coverage output
 *.test

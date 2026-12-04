@@ -25,7 +25,7 @@ func ParseBaseURL(raw string) (*url.URL, error) {
 	case "https":
 	case "http":
 		if !isLoopback(u.Hostname()) {
-			return nil, errors.New("the API URL must use https; plain http is accepted only for localhost and loopback addresses")
+			return nil, errors.New("the API URL must use https; plain http is accepted only for loopback addresses, such as localhost, 127.0.0.1 and ::1")
 		}
 	default:
 		return nil, errors.New("the API URL must use https")
@@ -34,7 +34,7 @@ func ParseBaseURL(raw string) (*url.URL, error) {
 }
 
 // isLoopback reports whether host never leaves this machine: localhost, or a
-// loopback address (127.0.0.0/8, ::1).
+// loopback address (127.0.0.0/8, ::1, and IPv4-mapped forms of 127.0.0.0/8).
 func isLoopback(host string) bool {
 	if host == "localhost" {
 		return true

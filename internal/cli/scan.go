@@ -10,6 +10,7 @@ import (
 	"github.com/genie-code/stateradar-cli/internal/api"
 	"github.com/genie-code/stateradar-cli/internal/client"
 	"github.com/genie-code/stateradar-cli/internal/input"
+	"github.com/genie-code/stateradar-cli/internal/redact"
 	"github.com/genie-code/stateradar-cli/internal/report"
 	"github.com/genie-code/stateradar-cli/internal/version"
 )
@@ -20,6 +21,10 @@ import (
 const maxInterruptedRetries = 2
 
 func runScan(ctx context.Context, env Environment, args []string, errs *printer) int {
+	// Before anything can repeat them: whatever looks like a token on the
+	// command line, and the token in the environment.
+	errs.addTokenShaped(args...)
+	errs.addTokenShaped(env.getenv(envAuth))
 	flags, err := parseScanFlags(args)
 	if errors.Is(err, errHelp) {
 		return writeOut(env.Stdout, scanUsage, errs)
@@ -28,24 +33,32 @@ func runScan(ctx context.Context, env Environment, args []string, errs *printer)
 		errs.say("stateradar scan: %v (see stateradar scan --help)", err)
 		return ExitError
 	}
-	cfg, err := resolveScanConfig(flags, env.getenv, func(warning string) { errs.say("%s", warning) })
-	if err != nil {
-		errs.say("stateradar scan: %v", err)
-		return ExitError
-	}
-	errs.token = cfg.token
-	state, err := input.Read(input.Source{Path: cfg.stateFile, Stdin: env.Stdin, StdinIsTerminal: env.StdinIsTerminal})
+	cfg, err := resolveScanConfig(flags, env.getenv)
 	if err != nil {
 		errs.say("stateradar scan: %v", err)
 		return ExitError
 	}
 
+	// The deadline is in force before anything is read: a token file or a
+	// state that never ends must not outlast --timeout or a signal.
 	runCtx, cancel := context.WithTimeout(ctx, cfg.timeout)
 	defer cancel()
-	s := &scanRun{cfg: cfg, state: state, errs: errs}
+	s := &scanRun{cfg: cfg, errs: errs}
+	token, err := readToken(runCtx, cfg.tokenFile, env.getenv, func(warning string) { errs.say("%s", warning) })
+	if err != nil {
+		errs.say("stateradar scan: %s", s.failure(ctx, runCtx, err))
+		return ExitError
+	}
+	errs.addSecret(token)
+	s.state, err = input.Read(runCtx, input.Source{Path: cfg.stateFile, Stdin: env.Stdin, StdinIsTerminal: env.StdinIsTerminal})
+	if err != nil {
+		errs.say("stateradar scan: %s", s.failure(ctx, runCtx, err))
+		return ExitError
+	}
+
 	s.client = client.New(client.Options{
 		BaseURL:   cfg.baseURL,
-		Token:     cfg.token,
+		Token:     token,
 		UserAgent: "stateradar-cli/" + version.String(),
 		Clock:     env.Clock,
 		Progress:  func(line string) { errs.say("%s", line) },
@@ -138,7 +151,7 @@ func (s *scanRun) observe(scan api.Scan) {
 	}
 }
 
-// addFindings reads the project's open drift records into rep. A failure to
+// addFindings reads the project's detected drift records into rep. A failure to
 // read them is reported and makes a clean run exit 1, but keeps a verdict of
 // drift or of an incomplete scan, which stands without them. Only a run that
 // was interrupted or ran out of time fails as a whole.
@@ -152,7 +165,7 @@ func (s *scanRun) addFindings(ctx context.Context, rep *report.Report) error {
 		return err
 	}
 	rep.FindingsError = err.Error()
-	s.errs.say("stateradar scan: reading the open drift records: %v", err)
+	s.errs.say("stateradar scan: reading the detected drift records: %v", err)
 	if rep.ExitCode == ExitOK {
 		rep.ExitCode, rep.Outcome = ExitError, outcomeError
 	}
@@ -164,6 +177,8 @@ func (s *scanRun) explain(scan api.Scan, outcome string) {
 	switch {
 	case outcome == outcomePartial:
 		s.errs.say("warning: scan %d ended partial: some resource types were not fully checked, so it is not a complete check", scan.ID)
+	case outcome == outcomeIncomplete:
+		s.errs.say("stateradar scan: scan %d ended partial: some resource types were not fully checked, so --fail-on-drift cannot certify that there is no drift", scan.ID)
 	case scan.Status == api.StatusFailed || scan.Status == api.StatusCancelled:
 		message := fmt.Sprintf("stateradar scan: scan %d ended %s", scan.ID, scan.Status)
 		if scan.StatusReason != "" {
@@ -204,7 +219,7 @@ func writeReport(w io.Writer, format string, rep report.Report, errs *printer) i
 		errs.say("stateradar scan: rendering the result: %v", err)
 		return ExitError
 	}
-	if _, err := io.WriteString(w, redact(out.String(), errs.token)); err != nil {
+	if _, err := io.WriteString(w, redact.String(out.String(), errs.secrets...)); err != nil {
 		errs.say("stateradar scan: writing the result: %v", err)
 		return ExitError
 	}

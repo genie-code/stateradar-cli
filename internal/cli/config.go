@@ -26,10 +26,12 @@ const (
 )
 
 // scanConfig is a checked scan command: flags first, then the environment.
+// The token is not part of it: reading a token file is input, which runs
+// under the run's deadline.
 type scanConfig struct {
 	projectID   uint64
 	baseURL     *url.URL
-	token       string
+	tokenFile   string
 	wait        bool
 	failOnDrift bool
 	timeout     time.Duration
@@ -37,10 +39,10 @@ type scanConfig struct {
 	stateFile   string
 }
 
-// resolveScanConfig checks the flags and fills in the environment. Like the
-// flags, its errors never repeat a value.
-func resolveScanConfig(f scanFlags, lookup func(string) string, warn func(string)) (scanConfig, error) {
-	cfg := scanConfig{wait: f.wait, failOnDrift: f.failOnDrift, stateFile: f.stateFile, timeout: defaultTimeout, format: formatText}
+// resolveScanConfig checks the flags and fills in the environment, reading
+// nothing else. Like the flags, its errors never repeat a value.
+func resolveScanConfig(f scanFlags, lookup func(string) string) (scanConfig, error) {
+	cfg := scanConfig{wait: f.wait, failOnDrift: f.failOnDrift, stateFile: f.stateFile, tokenFile: f.tokenFile, timeout: defaultTimeout, format: formatText}
 	if cfg.failOnDrift && !cfg.wait {
 		return scanConfig{}, errors.New("--fail-on-drift needs --wait: without waiting there is no result to fail on")
 	}
@@ -64,10 +66,6 @@ func resolveScanConfig(f scanFlags, lookup func(string) string, warn func(string
 	}
 	cfg.projectID = projectID
 	cfg.baseURL, err = client.ParseBaseURL(firstSet(f.apiURL, lookup(envAPIURL), defaultAPIURL))
-	if err != nil {
-		return scanConfig{}, err
-	}
-	cfg.token, err = readToken(f.tokenFile, lookup, warn)
 	if err != nil {
 		return scanConfig{}, err
 	}

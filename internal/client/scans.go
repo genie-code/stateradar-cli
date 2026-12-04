@@ -66,8 +66,9 @@ func (c *Client) WaitScan(ctx context.Context, projectID, scanID uint64, observe
 	}
 }
 
-// pollPause waits d before the next poll, cut to what is left of ctx's
-// deadline so the last poll happens just before it.
+// pollPause waits d before the next poll, but never past ctx's deadline: the
+// wait is cut to what is left of it, and once nothing is left it returns
+// ErrTimeout instead of polling.
 func (c *Client) pollPause(ctx context.Context, d time.Duration) error {
 	if deadline, ok := ctx.Deadline(); ok {
 		left := deadline.Sub(c.clock.Now())
