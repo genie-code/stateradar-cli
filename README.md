@@ -51,12 +51,13 @@ or a device is refused. Flags go before the STATEFILE.
 
 A flag wins over its environment variable. The API URL must be the host
 only, with `https`; plain `http` is accepted only for loopback addresses,
-such as `localhost`, `127.0.0.1` and `::1`. A URL with user information, a
-query or a fragment is refused.
+such as `localhost`, `127.0.0.1` and `::1`; the name `localhost` is resolved
+by the system, so use `127.0.0.1` where that matters. A URL with user
+information, a query or a fragment is refused.
 
 Without `--wait`, the CLI exits once the API accepted the upload; the scan
-runs on. With `--wait`, it polls the scan every 2 seconds, backing off to
-every 10 seconds, until it ends, then reads the project's detected drift
+runs on. With `--wait`, it polls the scan, waiting 2 seconds at first and
+backing off to at most 10 seconds between polls, until it ends, then reads the project's detected drift
 records and prints a summary: how many resource types were checked of how
 many, the drift counts, and the detected records grouped by severity.
 Progress goes to standard error, the report to standard output.
@@ -115,7 +116,9 @@ list or a shell history. The CLI checks its shape before sending it and
 never prints it: not in errors, progress or reports, and not in the
 User-Agent or a URL. Errors never repeat a file path (of `--token-file` or
 STATEFILE) or the token; a network error names the address it requested,
-which is the API address the run was given with the project id or a scan id.
+which is the API address the run was given with the project id or a scan id,
+except that a refused redirect names the address the server sent (printed
+sanitized, never followed).
 
 Text the server sends back is printed with the token replaced by
 `[api token]`. Every answer body is examined as it arrives, before anything
@@ -172,7 +175,7 @@ In any CI system: build it with `make build`, set
 `STATERADAR_API_TOKEN` from the system's secret store and
 `STATERADAR_PROJECT_ID` as a plain variable, then pipe the state into
 `stateradar scan --wait --fail-on-drift`. In a shell without
-`set -o pipefail` (the `sh` GitLab runs jobs in by default) a failing
+`set -o pipefail` (not every shell a CI job runs has it) a failing
 `terraform state pull` does not fail the pipe by itself; the CLI then reads
 an empty state, refuses it and exits 1, so the job still fails.
 
