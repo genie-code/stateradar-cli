@@ -109,7 +109,7 @@ func TestRequest_TimeoutPerRequest(t *testing.T) {
 		case <-release:
 		case <-r.Context().Done():
 		}
-	}, Options{RequestTimeout: 50 * time.Millisecond})
+	}, Options{RequestTimeout: 50 * time.Millisecond, Clock: &testClock{now: time.Now()}})
 
 	_, err := c.GetScan(context.Background(), 7, 1)
 	if err == nil || !strings.Contains(err.Error(), "did not answer within 50ms") {
