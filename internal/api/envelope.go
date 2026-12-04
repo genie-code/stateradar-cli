@@ -1,10 +1,10 @@
 // Package api holds the StateRadar API's response shapes as this CLI reads
-// them, and their decoding. The contract is defined by stateradar-api
-// (internal/handlers/drift_scan.go, scans.go and drift.go, and
-// internal/models/scan.go and drift.go). Unknown fields are ignored, so a
-// newer server stays readable, but a body that is not JSON, holds a field of
-// the wrong type, or lacks a field a verdict depends on is an error: it must
-// never read as "no drift".
+// them, and their decoding. The contract is the StateRadar API's answers on
+// the routes a machine API token may call (the upload, the scan record and
+// the drift record list), which DEVELOPMENT.md lists. Unknown fields are
+// ignored, so a newer server stays readable, but a body that is not JSON,
+// holds a field of the wrong type, or lacks a field a verdict depends on is
+// an error: it must never read as "no drift".
 package api
 
 import (

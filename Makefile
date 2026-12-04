@@ -1,4 +1,4 @@
-.PHONY: build test lint vuln fmt-check actionlint shellcheck ci-local clean
+.PHONY: build test lint vuln fmt-check actionlint shellcheck release-check release-dist ci-local clean
 
 VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 # The recipe reads VERSION from its environment instead of having make paste
@@ -63,7 +63,9 @@ fmt-check:
 # of the tree, and a symlink inside .github pointing outside it dangles in the
 # container instead of exposing the host file. actionlint accepts a directory
 # as a repository only when a .git entry sits beside .github, so an empty
-# tmpfs stands in for the real one.
+# tmpfs stands in for the real one. check-workflow-expressions.sh then
+# refuses any ${{ }} expression in a run script, which actionlint flags only
+# for values it knows to be untrusted.
 ACTIONLINT_IMAGE := rhysd/actionlint:1.7.12
 
 actionlint:
@@ -76,6 +78,7 @@ actionlint:
 		--mount type=bind,source=./.github,target=/repo/.github,readonly \
 		--mount type=tmpfs,target=/repo/.git \
 		$(ACTIONLINT_IMAGE) -color
+	./scripts/check-workflow-expressions.sh .github/workflows/*.yml
 
 # The pinned release image. It sees only scripts/ and .shellcheckrc, each
 # read-only, and --rcfile keeps a .shellcheckrc deeper in the tree from
@@ -98,6 +101,76 @@ shellcheck:
 		--mount type=bind,source=./scripts,target=/mnt/scripts,readonly \
 		--mount type=bind,source=./.shellcheckrc,target=/mnt/.shellcheckrc,readonly \
 		$(SHELLCHECK_IMAGE) --rcfile=.shellcheckrc scripts/*.sh
+
+# GoReleaser builds the release archives from .goreleaser.yaml, in its pinned
+# release image, with no network, no capabilities and the caller's uid; on
+# the host it writes only to dist/. release-check validates the configuration
+# and builds a snapshot from the Go sources, LICENSE and README.md alone,
+# read-only and without .git, then checks the archive and checksums names,
+# what the archives hold, and that the binary prints the snapshot version,
+# and last tests the guards of the release scripts against cases they must
+# pass and cases they must refuse. RELEASE_SNAPSHOT_VERSION must equal
+# snapshot.version_template.
+GORELEASER_IMAGE := goreleaser/goreleaser:v2.20.4
+RELEASE_SNAPSHOT_VERSION := 0.0.0-snapshot
+RELEASE_CHECK_SOURCES := .goreleaser.yaml go.mod LICENSE README.md cmd internal
+GORELEASER_RUN := docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges \
+	--user "$$(id -u):$$(id -g)" --workdir /src \
+	--mount type=tmpfs,target=/tmp \
+	--env HOME=/tmp --env GOPATH=/tmp/go --env GOCACHE=/tmp/go-build --env GOTOOLCHAIN=local --env GOPROXY=off \
+	--entrypoint goreleaser
+RELEASE_CHECK_MOUNTS := \
+	--mount type=bind,source=./.goreleaser.yaml,target=/src/.goreleaser.yaml,readonly \
+	--mount type=bind,source=./go.mod,target=/src/go.mod,readonly \
+	--mount type=bind,source=./LICENSE,target=/src/LICENSE,readonly \
+	--mount type=bind,source=./README.md,target=/src/README.md,readonly \
+	--mount type=bind,source=./cmd,target=/src/cmd,readonly \
+	--mount type=bind,source=./internal,target=/src/internal,readonly \
+	--mount type=bind,source=./dist,target=/src/dist
+
+release-check:
+	@for path in $(RELEASE_CHECK_SOURCES); do \
+		if [ -L "$${path}" ] || [ ! -e "$${path}" ]; then \
+			echo "make release-check: $${path} must exist and not be a symlink" >&2; \
+			exit 1; \
+		fi; \
+	done
+	@if [ -L dist ]; then \
+		echo "make release-check: dist must not be a symlink" >&2; \
+		exit 1; \
+	fi
+	rm -rf dist
+	mkdir dist
+	$(GORELEASER_RUN) $(RELEASE_CHECK_MOUNTS) $(GORELEASER_IMAGE) check
+	$(GORELEASER_RUN) $(RELEASE_CHECK_MOUNTS) $(GORELEASER_IMAGE) release --snapshot --skip=publish
+	./scripts/check-release-dist.sh dist $(RELEASE_SNAPSHOT_VERSION)
+	./scripts/check-release-binary.sh dist $(RELEASE_SNAPSHOT_VERSION) $(GORELEASER_IMAGE)
+	./scripts/test-release-scripts.sh dist $(RELEASE_SNAPSHOT_VERSION) $(GORELEASER_IMAGE)
+
+# The release build, meant for .github/workflows/release.yml, which runs it
+# after scripts/release-tag.sh accepted RELEASE_TAG. GoReleaser refuses a
+# dirty tree and reads the tag from git, so the whole checkout is mounted,
+# read-only, .git included; GORELEASER_CURRENT_TAG names the tag because a
+# moving tag such as v1 can sit on the same commit. The recipe reads
+# RELEASE_TAG from its environment, as build reads VERSION.
+release-dist:
+	@if [ -z "$${RELEASE_TAG:-}" ]; then \
+		echo "make release-dist: RELEASE_TAG must name the tag to release" >&2; \
+		exit 1; \
+	fi
+	@if [ -L dist ]; then \
+		echo "make release-dist: dist must not be a symlink" >&2; \
+		exit 1; \
+	fi
+	rm -rf dist
+	mkdir dist
+	$(GORELEASER_RUN) \
+		--mount type=bind,source=.,target=/src,readonly \
+		--mount type=bind,source=./dist,target=/src/dist \
+		--env "GORELEASER_CURRENT_TAG=$${RELEASE_TAG}" \
+		$(GORELEASER_IMAGE) release --skip=publish
+	./scripts/check-release-dist.sh dist "$${RELEASE_TAG#v}"
+	./scripts/check-release-binary.sh dist "$${RELEASE_TAG#v}" $(GORELEASER_IMAGE)
 
 # Every check the CI workflow runs, against a clean checkout of HEAD.
 ci-local:

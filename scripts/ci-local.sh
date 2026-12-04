@@ -14,7 +14,8 @@
 # instead of going unchecked.
 #
 # Requires: bash 4.4+, git, go, make, docker (daemon running), awk, sed,
-# sort, cut, paste and mktemp.
+# sort, cut, paste, mktemp, and for make release-check tar, unzip and
+# sha256sum.
 set -euo pipefail
 
 # Checked first, in syntax bash 3.2 (the macOS default) still parses, so an
@@ -28,7 +29,7 @@ shopt -s inherit_errexit
 
 readonly WORKFLOW=".github/workflows/ci.yml"
 # The CI jobs this script mirrors, sorted.
-readonly MIRRORED_JOBS=(actionlint lint shellcheck test vuln)
+readonly MIRRORED_JOBS=(actionlint lint release-check shellcheck test vuln)
 
 WORK_DIR=""
 WORKTREE_ADDED=""
@@ -59,7 +60,7 @@ cleanup() {
 
 check_prerequisites() {
   local tool
-  for tool in git go make docker awk sed sort cut paste mktemp; do
+  for tool in git go make docker awk sed sort cut paste mktemp tar unzip sha256sum; do
     command -v "${tool}" >/dev/null || die "${tool} is required"
   done
   docker info --format '{{.ServerVersion}}' >/dev/null || die "the docker daemon is not reachable"

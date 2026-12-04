@@ -13,17 +13,75 @@ calls three of the four routes such a token may use:
   scan ended.
 - `GET /api/v1/drift/{id}` is open to tokens too, but this CLI does not call it.
 
-## Build
+## Install
 
-Go 1.26 or later, no other dependency:
+The CLI is published in two ways:
+
+- A release archive, built and attested by this repository's release
+  workflow, from the
+  [releases page](https://github.com/genie-code/stateradar-cli/releases).
+- `go install`, which builds it from source on your machine.
+
+No container image is published.
+
+### Release archive
+
+A release `vX.Y.Z` has six archives and one checksums file. The archives
+are `stateradar_X.Y.Z_linux_ARCH.tar.gz`, `stateradar_X.Y.Z_darwin_ARCH.tar.gz`
+and `stateradar_X.Y.Z_windows_ARCH.zip`, each for `amd64` and `arm64`, and
+hold the `stateradar` binary (`stateradar.exe` on Windows), `LICENSE` and
+`README.md`. `stateradar_X.Y.Z_checksums.txt` holds the sha256 of each
+archive. The version in the file names has no `v`.
+
+Download an archive and the checksums file, check both, then unpack the
+binary. For linux on amd64, with the GitHub CLI:
 
 ```bash
-make build          # bin/stateradar
-bin/stateradar version
+VERSION=0.1.0
+ARCHIVE="stateradar_${VERSION}_linux_amd64.tar.gz"
+gh release download "v${VERSION}" --repo genie-code/stateradar-cli \
+  --pattern "${ARCHIVE}" --pattern "stateradar_${VERSION}_checksums.txt"
+sha256sum --check --ignore-missing "stateradar_${VERSION}_checksums.txt"
+gh attestation verify "${ARCHIVE}" --repo genie-code/stateradar-cli \
+  --signer-workflow genie-code/stateradar-cli/.github/workflows/release.yml \
+  --source-ref "refs/tags/v${VERSION}"
+tar -xzf "${ARCHIVE}" stateradar
+./stateradar version
 ```
 
-`make build` stamps the version from `git describe`. A binary built another
-way reports the module version Go recorded, or `dev`.
+Each command exits non-zero when its check fails; do not run the binary
+then. `gh attestation verify` reads the attestation from the GitHub API, so
+`gh` has to be signed in (`gh auth login`) or have `GH_TOKEN` set; it refuses
+to run otherwise. Where GNU `sha256sum` is missing, compare the output of
+`shasum -a 256 FILE` (macOS) or `Get-FileHash FILE` (PowerShell) with the
+archive's line in the checksums file.
+
+What the checks prove:
+
+- `sha256sum --check` shows that the archive is the file the checksums file
+  names. Both come from the same release, so on its own it catches a broken
+  download, not a replaced one.
+- `gh attestation verify` checks a signed statement, made by a GitHub Actions
+  run, that names the archive's sha256. `--repo` requires that run to belong
+  to this repository; `--signer-workflow` and `--source-ref` require it to
+  be the release workflow, started by the tag of that version. The statement
+  also records the commit it was built from. The checksums file is attested
+  the same way.
+- Neither shows that the code is safe or free of defects. They tie the file
+  to a workflow run of this repository at a tag, and that run trusts whoever
+  can push to the repository.
+
+### go install
+
+With Go 1.26 or later:
+
+```bash
+go install github.com/genie-code/stateradar-cli/cmd/stateradar@v0.1.0
+```
+
+This builds the CLI from source with your Go toolchain. The binary reports
+the module version Go recorded (`stateradar v0.1.0`). It is not attested:
+the attestations cover the release files only.
 
 ## Usage
 
@@ -208,7 +266,8 @@ example a resource address.
 ## CI usage
 
 The CLI is a single binary that needs only network access to StateRadar.
-In any CI system: build it with `make build`, set
+In any CI system: install a release archive and check it as in
+[Install](#install), set
 `STATERADAR_API_TOKEN` from the system's secret store and
 `STATERADAR_PROJECT_ID` as a plain variable, then pipe the state into
 `stateradar scan --wait --fail-on-drift`. In a shell without
@@ -232,51 +291,28 @@ masked in job logs. The job pipes `terraform state pull` into
 A state encrypted by OpenTofu is refused by the API; pipe
 `tofu state pull`, which decrypts it, into the CLI.
 
+## Versions
+
+- The CLI follows [semantic versioning](https://semver.org). Release tags
+  are `vX.Y.Z`; a pre-release is `vX.Y.Z-alpha.N`, `-beta.N` or `-rc.N` and
+  is published as a GitHub pre-release.
+- It stays at `0.x` until the StateRadar API contract it uses settles. While
+  the major version is 0, a release may change behaviour incompatibly, as
+  semantic versioning allows.
+- The CLI and the StateRadar API are versioned independently. The API
+  evolves under `/api/v1`, and the CLI sends
+  `User-Agent: stateradar-cli/<version>`.
+- The API does not check the CLI's version. No such check is built until the
+  first incompatible change to these routes needs one; that change decides
+  between a new `/api/v2` and a version signal in an API answer.
+
 ## Development
 
-```bash
-make test         # go test -race -count=1 ./...
-make lint         # golangci-lint, pinned image
-make vuln         # govulncheck, pinned version
-make fmt-check    # gofmt
-make actionlint   # workflow lint, pinned image
-make shellcheck   # shell scripts, pinned image
-make ci-local     # every CI check, on a clean checkout of HEAD
-```
+Building from source, the checks CI runs, the API contract the CLI reads,
+and how a release is cut: [DEVELOPMENT.md](DEVELOPMENT.md).
 
-Docker is a prerequisite: `lint`, `actionlint` and `shellcheck` run pinned
-images, with no network and the sources mounted read-only, so a local run
-checks with the same releases as CI. `make ci-local` checks out `HEAD` into a
-temporary worktree, so uncommitted changes play no part, and refuses a
-workflow whose jobs or run steps it does not mirror. When CI gains a job,
-add it to `scripts/ci-local.sh` in the same change.
+## Licence
 
-CI runs on pull requests to `main` and `develop` only.
-
-### Shell scripts
-
-Scripts in `scripts/` start with `#!/usr/bin/env bash` and
-`set -euo pipefail`, do their work in a `main` function called as
-`main "$@"`, use `${}` on every variable, send diagnostics to standard error
-through a `log` helper, and name the tools they need beyond coreutils in a
-`Requires:` line. `.shellcheckrc` enables every optional check of the pinned
-shellcheck; a line that does not follow one carries a directive with a
-`reason:` comment.
-
-### The API contract
-
-The shapes this CLI reads are defined in stateradar-api:
-
-- `internal/handlers/drift_scan.go` and `internal/handlers/state_upload.go`:
-  the upload, its multipart part and its error answers.
-- `internal/handlers/scans.go` and `internal/models/scan.go`: the scan record,
-  its statuses and reason codes.
-- `internal/handlers/drift.go` and `internal/models/drift.go`: the drift
-  record list.
-- `internal/server/internal/wiring/router.go`: the routes a token may call.
-
-`internal/api` decodes them. It ignores unknown fields, so a newer server
-stays readable, but refuses a body that is not JSON, a field of the wrong
-type, an unknown scan status, or a missing count a verdict depends on: such
-an answer is an error (exit 1), never "no drift". An unknown reason code is
-printed as a code this version does not know.
+Apache License 2.0, see [LICENSE](LICENSE). The licence covers this code. It
+grants no right to use the StateRadar name, logo or other marks of Genie
+Code (section 6 of the licence).

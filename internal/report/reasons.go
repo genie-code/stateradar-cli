@@ -1,7 +1,7 @@
 package report
 
-// reasonSentence is the fixed sentence for a status_reason code of
-// stateradar-api internal/models/scan.go.
+// reasonSentence is the fixed sentence for a status_reason code the
+// StateRadar API reports on a scan.
 func reasonSentence(code string) (string, bool) {
 	switch code {
 	case "interrupted":

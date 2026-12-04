@@ -1,0 +1,109 @@
+name: Release
+
+# A pushed tag that looks like a release version, and nothing else: with only
+# a tags filter, branch pushes never start this workflow. A glob cannot
+# express semantic versioning, so this one only keeps out tags such as v1 or
+# v1.2, and scripts/release-tag.sh then decides exactly, before anything is
+# built. DEVELOPMENT.md describes the procedure.
+on:
+  push:
+    tags:
+      - 'v[0-9]+.[0-9]+.[0-9]+*'
+
+permissions:
+  contents: read
+
+# One run per tag at a time; a later run never cancels a release in progress.
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+# The build runs GoReleaser, the Go toolchain and its image with a read-only
+# token and no OIDC token. Only publish can write or sign, and it runs no
+# build tool: it checks, attests and uploads the files build handed over.
+jobs:
+  build:
+    name: Build
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    outputs:
+      tag: ${{ steps.tag.outputs.tag }}
+      version: ${{ steps.tag.outputs.version }}
+      prerelease: ${{ steps.tag.outputs.prerelease }}
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+        with:
+          # The whole history and every branch, so the tag's commit can be
+          # checked against origin/main
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Check the tag
+        id: tag
+        run: scripts/release-tag.sh
+
+      - name: Build the release files
+        env:
+          RELEASE_TAG: ${{ steps.tag.outputs.tag }}
+        run: make release-dist
+
+      - name: Hand the release files to the publish job
+        uses: actions/upload-artifact@v7
+        with:
+          name: release-files
+          path: |
+            dist/stateradar_${{ steps.tag.outputs.version }}_darwin_amd64.tar.gz
+            dist/stateradar_${{ steps.tag.outputs.version }}_darwin_arm64.tar.gz
+            dist/stateradar_${{ steps.tag.outputs.version }}_linux_amd64.tar.gz
+            dist/stateradar_${{ steps.tag.outputs.version }}_linux_arm64.tar.gz
+            dist/stateradar_${{ steps.tag.outputs.version }}_windows_amd64.zip
+            dist/stateradar_${{ steps.tag.outputs.version }}_windows_arm64.zip
+            dist/stateradar_${{ steps.tag.outputs.version }}_checksums.txt
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0
+
+  publish:
+    name: Publish
+    needs: build
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+
+    steps:
+      # The scripts only; checkout also fails here if the tag moved since the
+      # run started.
+      - name: Checkout code
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Download the release files
+        uses: actions/download-artifact@v8
+        with:
+          name: release-files
+          path: release
+
+      - name: Check the release files
+        env:
+          RELEASE_VERSION: ${{ needs.build.outputs.version }}
+        run: scripts/check-release-dist.sh release "${RELEASE_VERSION}"
+
+      - name: Attest the release files
+        uses: actions/attest-build-provenance@v4
+        with:
+          subject-path: release/stateradar_*
+
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ needs.build.outputs.tag }}
+          RELEASE_PRERELEASE: ${{ needs.build.outputs.prerelease }}
+        run: scripts/publish-release.sh release

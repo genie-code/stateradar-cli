@@ -1,0 +1,167 @@
+# Developing stateradar-cli
+
+For maintainers: building from source, the checks CI runs, the API contract
+the CLI reads, and how a release is cut. Using the CLI is described in
+[README.md](README.md).
+
+## Build
+
+Go 1.26 or later, no other dependency:
+
+```bash
+make build          # bin/stateradar
+bin/stateradar version
+```
+
+`make build` stamps the version from `git describe`. A binary built another
+way reports the module version Go recorded, or `dev`.
+
+## Checks
+
+```bash
+make test           # go test -race -count=1 ./...
+make lint           # golangci-lint, pinned image
+make vuln           # govulncheck, pinned version
+make fmt-check      # gofmt
+make actionlint     # workflow lint, pinned image
+make shellcheck     # shell scripts, pinned image
+make release-check  # GoReleaser check and snapshot build, pinned image
+make ci-local       # every CI check, on a clean checkout of HEAD
+```
+
+Docker is a prerequisite: `lint`, `actionlint`, `shellcheck` and
+`release-check` run pinned images, with no network and the sources mounted
+read-only, so a local run checks with the same releases as CI. `make
+ci-local` checks out `HEAD` into a temporary worktree, so uncommitted changes
+play no part, and refuses a workflow whose jobs or run steps it does not
+mirror. When CI gains a job, add it to `scripts/ci-local.sh` in the same
+change.
+
+`make release-check` runs `goreleaser check` on `.goreleaser.yaml` and a
+snapshot build of the six release archives into `dist/`, then checks the
+file names, the checksums file, what each archive holds, and that the linux
+binary of the Docker host's architecture prints the snapshot version
+(`stateradar v0.0.0-snapshot`). The last check is the one that catches a
+mistyped `-X` path, which still builds.
+
+CI runs on pull requests to `main` and `develop` only. The release workflow
+runs on pushed tags that look like release versions (see
+[Releases](#releases)).
+
+### Shell scripts
+
+Scripts in `scripts/` start with `#!/usr/bin/env bash` and
+`set -euo pipefail`, do their work in a `main` function called as
+`main "$@"`, use `${}` on every variable, send diagnostics to standard error
+through a `log` helper, and name the tools they need beyond coreutils in a
+`Requires:` line. `.shellcheckrc` enables every optional check of the pinned
+shellcheck; a line that does not follow one carries a directive with a
+`reason:` comment.
+
+## The API contract
+
+The CLI reads the StateRadar API's answers on three of the four routes a
+machine API token may call:
+
+- `POST /api/v1/drift/scan`: the upload, its multipart part and its error
+  answers.
+- `GET /api/v1/scans/{id}`: the scan record, its statuses and reason codes.
+- `GET /api/v1/drift`: the drift record list.
+
+`internal/api` decodes them. It ignores unknown fields, so a newer server
+stays readable, but refuses a body that is not JSON, a field of the wrong
+type, an unknown scan status, or a missing count a verdict depends on: such
+an answer is an error (exit 1), never "no drift". An unknown reason code is
+printed as a code this version does not know. A change to these routes in
+the API needs this CLI checked in the same change.
+
+## Releases
+
+A release is a tag `vX.Y.Z` (or a pre-release `vX.Y.Z-alpha.N`, `-beta.N`,
+`-rc.N`) on a commit of `main`. Pushing it starts
+`.github/workflows/release.yml`, which publishes the six archives and the
+checksums file described in [README.md](README.md#release-archive), each with
+a GitHub artifact attestation. The version policy is in
+[README.md](README.md#versions).
+
+### Cutting a release
+
+Release tags are pushed by hand, never by a script or a bot, and only on a
+commit that is on `origin/main`.
+
+1. Merge everything the release needs into `main` through pull requests, so
+   CI ran on it.
+2. Tag the commit of `origin/main` and push only that tag:
+
+   ```bash
+   git fetch origin
+   git tag -a v0.1.0 -m "v0.1.0" origin/main
+   git push origin refs/tags/v0.1.0
+   ```
+
+   An annotated and a lightweight tag are both accepted. A moving major tag
+   such as `v1` never starts a release.
+3. Watch the run of the Release workflow for the tag.
+4. When it ended, verify the published files as
+   [README.md](README.md#release-archive) describes, on a machine other than
+   the one that pushed the tag, and check that `stateradar version` prints
+   the tag.
+
+### What the workflow does
+
+- It runs for a pushed tag that matches `v[0-9]+.[0-9]+.[0-9]+*`, and never
+  for a branch push.
+- `build` (read-only token, no OIDC token) checks out the whole history and
+  runs `scripts/release-tag.sh`. The script refuses any tag that is not
+  `vX.Y.Z` with an optional `-alpha.N`, `-beta.N` or `-rc.N`, a tag whose
+  commit is not the commit the run was started for (it moved), and a tag
+  whose commit is not on `origin/main`. Refused means the run fails and
+  nothing is published.
+- `build` then runs `make release-dist`: GoReleaser, in its pinned image with
+  no network, builds the archives from the tag, refusing a dirty tree or a
+  tag that does not name the checked-out commit. The archives and the
+  checksums file are checked as in `make release-check` (the binary must
+  print the tag), and handed to `publish` as a workflow artifact.
+- `publish` (`contents: write`, `id-token: write`, `attestations: write`)
+  runs no build tool. It checks the files again, attests all seven with
+  `actions/attest-build-provenance`, confirms through the GitHub API that the
+  tag still names the built commit and that the tag has no release yet,
+  creates the release as a draft with the files attached, compares the
+  digests GitHub stored with the files, and only then publishes it. A
+  pre-release is published as such and not marked latest.
+- One run per tag at a time; a later run does not cancel a run in progress.
+
+Two builds of the same tag gave byte-identical archives (tested on one
+machine, from two checkout paths): `-trimpath`, the commit time as the file
+times, and root as the owner in the archives. Builds on different machines
+were not compared.
+
+What the workflow does not do: it does not make a release immutable. Unless
+the repository's immutable releases setting is on, anyone who may write to
+the repository can still change the assets of a published release, and
+move or delete its tag. A replaced asset does not match the attestation of
+the original, so `gh attestation verify` fails for it unless a workflow run
+of this repository attested the replacement too; nothing in the workflow
+stops the change itself.
+
+### When something goes wrong
+
+Tags are not moved or deleted to repair a release; a fix is a new version.
+
+- **The workflow refused the tag** (not a release version, or not on `main`):
+  nothing was published. Fix the commit on `main` and tag a new version.
+  The refused tag can be deleted by hand, since no release used it.
+- **A step failed for a passing reason** (a runner, network or API error):
+  re-run the failed jobs. If `publish` left a draft release, delete the
+  draft first: `publish` refuses to publish while the tag has a release.
+- **A published release is wrong**: publish the fix as the next patch
+  version and edit the bad release's notes to say so. Delete it only if it
+  is harmful, since pinned downloads of it then break; with immutable
+  releases on, its tag name cannot be used again.
+
+### Tool versions
+
+GoReleaser (`GORELEASER_IMAGE`) and the other tool images are pinned by
+version tag in the `Makefile`; Dependabot is not configured for them, so
+they are updated by hand. The actions in the workflows are pinned by
+version tag and updated by Dependabot.

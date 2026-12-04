@@ -1,6 +1,6 @@
 package api
 
-// Scan statuses (stateradar-api internal/models/scan.go). A scan is queued,
+// Scan statuses, as the StateRadar API reports them. A scan is queued,
 // then running, then ends in one of the four terminal statuses, which never
 // change again.
 const (

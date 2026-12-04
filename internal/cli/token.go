@@ -14,7 +14,7 @@ import (
 	"github.com/genie-code/stateradar-cli/internal/input"
 )
 
-// The shape of an API token (stateradar-api internal/auth/apitoken.go): the
+// The shape of a StateRadar machine API token, as the API issues it: the
 // prefix and 43 characters of unpadded base64url.
 const (
 	tokenPrefix     = "sr_"
