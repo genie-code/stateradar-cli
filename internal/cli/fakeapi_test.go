@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"io"
 	"maps"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
@@ -25,11 +26,14 @@ const (
 		`{"mode":"managed","type":"aws_s3_bucket","name":"b","instances":[{"attributes":{"bucket":"b","password":"` + stateSecret + `"}}]}]}`
 )
 
-// reply is one scripted answer.
+// reply is one scripted answer. A reply with drop set sends none: the
+// connection is closed, with a reset when reset is set too.
 type reply struct {
 	status int
 	header map[string]string
 	body   string
+	drop   bool
+	reset  bool
 }
 
 // seen is one request the fake API received.
@@ -95,13 +99,37 @@ func (f *fakeAPI) serve(w http.ResponseWriter, r *http.Request) {
 	if hook != nil && strings.HasPrefix(r.URL.Path, "/api/v1/scans/") {
 		hook(r)
 	}
+	if next.drop {
+		f.dropConnection(w, next.reset)
+		return
+	}
 	for name, value := range next.header {
 		w.Header().Set(name, value)
 	}
+	// A connection is never kept, so net/http has no reason to send a request
+	// again on a new one when a kept connection turned out dead, and the
+	// requests a test counts are the ones the client chose to send.
+	w.Header().Set("Connection", "close")
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(next.status)
 	if _, err := io.WriteString(w, next.body); err != nil {
 		f.t.Logf("writing a reply: %v", err)
+	}
+}
+
+func (f *fakeAPI) dropConnection(w http.ResponseWriter, reset bool) {
+	conn, _, err := w.(http.Hijacker).Hijack()
+	if err != nil {
+		f.t.Errorf("hijacking a connection: %v", err)
+		return
+	}
+	if tcp, ok := conn.(*net.TCPConn); ok && reset {
+		if err := tcp.SetLinger(0); err != nil {
+			f.t.Errorf("setting linger: %v", err)
+		}
+	}
+	if err := conn.Close(); err != nil {
+		f.t.Logf("closing a connection: %v", err)
 	}
 }
 

@@ -74,7 +74,7 @@ func (c *Client) do(parent context.Context, req request) (*answer, error) {
 	resp, err := c.http.Do(httpReq)
 	if err != nil {
 		if parent.Err() == nil && ctx.Err() != nil {
-			return nil, fmt.Errorf("the API did not answer within %s", req.timeout)
+			return nil, &requestTimeoutError{after: req.timeout}
 		}
 		return nil, err
 	}

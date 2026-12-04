@@ -3,10 +3,12 @@
 // the four routes a token may call. It owns the HTTP rules: the token goes only to the
 // configured origin, redirects are refused, every answer is read up to a
 // bound, and 429 and 503 are retried as the server asks, within the run's
-// deadline.
+// deadline. A GET is also tried again, up to 3 tries in all, after a 502 or
+// 504 or a transport error known to be transient.
 package client
 
 import (
+	"math/rand/v2"
 	"net/http"
 	"net/url"
 	"time"
@@ -32,7 +34,8 @@ type Options struct {
 	// Clock is RealClock unless a test sets one.
 	Clock Clock
 	// Progress receives a line for each wait and retry; nil drops them. The
-	// lines can hold server text, so the receiver sanitizes them.
+	// lines can hold server text, so the receiver sanitizes them. A line about
+	// a transport error holds a fixed phrase, never the error's own text.
 	Progress func(string)
 	// RequestTimeout and UploadTimeout default to 30 seconds and 3 minutes.
 	RequestTimeout time.Duration
@@ -49,6 +52,8 @@ type Client struct {
 	progress       func(string)
 	requestTimeout time.Duration
 	uploadTimeout  time.Duration
+	// jitter returns a duration in [0, limit]; tests replace it.
+	jitter func(limit time.Duration) time.Duration
 }
 
 // New returns a client for opts.
@@ -61,6 +66,7 @@ func New(opts Options) *Client {
 		progress:       opts.Progress,
 		requestTimeout: opts.RequestTimeout,
 		uploadTimeout:  opts.UploadTimeout,
+		jitter:         randomJitter,
 	}
 	if c.clock == nil {
 		c.clock = RealClock{}
@@ -82,6 +88,15 @@ func New(opts Options) *Client {
 		CheckRedirect: refuseRedirect,
 	}
 	return c
+}
+
+// randomJitter is a whole number of milliseconds in [0, limit].
+func randomJitter(limit time.Duration) time.Duration {
+	if limit < time.Millisecond {
+		return 0
+	}
+	//nolint:gosec // jitter between retries, not security
+	return time.Duration(rand.Int64N(int64(limit/time.Millisecond)+1)) * time.Millisecond
 }
 
 func refuseRedirect(*http.Request, []*http.Request) error {
