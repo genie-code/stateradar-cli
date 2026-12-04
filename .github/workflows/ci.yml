@@ -1,0 +1,107 @@
+name: CI
+
+# Pull requests only. These checks publish nothing, and every change reaches
+# main through a pull request that already ran them, so a run on the push
+# after the merge would only spend Actions minutes.
+on:
+  pull_request:
+    branches: [ main, develop ]
+
+permissions:
+  contents: read
+
+# Cancel superseded runs of the same branch/PR
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+# One job per check, so a failure names the check and the jobs run in
+# parallel. Each job calls the make target of its own name, and the tool
+# versions those targets use are pinned in the Makefile, so CI and a local
+# run check with the same release. scripts/ci-local.sh runs the same targets
+# and refuses a job list or a run step it does not know.
+jobs:
+  test:
+    name: Test
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+        with:
+          # Nothing in this job pushes, so the token is not kept on disk for later steps
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version: '1.27'
+          # The module has no dependencies and no go.sum to key a cache on.
+          cache: false
+
+      - name: Run tests
+        run: make test
+
+  lint:
+    name: Lint
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      # The pinned golangci-lint image brings its own Go, so no setup-go.
+      - name: Lint
+        run: make lint
+
+  vuln:
+    name: Vulnerability Scan
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version: '1.27'
+          cache: false
+
+      - name: Check for vulnerable dependencies
+        run: make vuln
+
+  actionlint:
+    name: Workflow Lint
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Lint workflow files
+        run: make actionlint
+
+  shellcheck:
+    name: ShellCheck
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Check shell scripts
+        run: make shellcheck
