@@ -1,7 +1,12 @@
 package cli
 
 import (
+	"bufio"
 	"bytes"
+	"context"
+	"errors"
+	"io"
+	"net"
 	"net/http"
 	"strings"
 	"testing"
@@ -21,9 +26,8 @@ func leakedPart(output, token string) string {
 	return ""
 }
 
-// jsonEscapedToken spells one character of testToken as a JSON \u escape, so
-// the body holds no plain copy of it, but decodes to the token.
-var jsonEscapedToken = strings.Replace(testToken, "S", `\u0053`, 1)
+// jsonEscapedToken is escapedToken (duplicates_test.go).
+var jsonEscapedToken = escapedToken
 
 // A server string holding the token is cut for display (names at 200 runes,
 // values at 80, a line on standard error at 1000). Wherever the cut falls,
@@ -199,5 +203,91 @@ func TestSecurity_TokenFromAFileIsRedacted(t *testing.T) {
 	r := api.run(t, runOpts{args: []string{"scan", "--token-file", path}, unset: []string{envAuth}})
 	if r.code != ExitError || !strings.Contains(r.stderr, "you sent "+redact.Placeholder) {
 		t.Errorf("exit %d, stderr:\n%s", r.code, r.stderr)
+	}
+}
+
+// rawServer answers every request with line instead of an HTTP status
+// line.
+func rawServer(t *testing.T, line string) string {
+	t.Helper()
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := listener.Close(); err != nil {
+			t.Logf("closing the listener: %v", err)
+		}
+	})
+	go func() {
+		for {
+			conn, err := listener.Accept()
+			if err != nil {
+				return
+			}
+			go func() {
+				defer func() {
+					if err := conn.Close(); err != nil {
+						t.Logf("closing a connection: %v", err)
+					}
+				}()
+				// The whole request is read first, so the client is not cut
+				// off while it still sends the state.
+				req, err := http.ReadRequest(bufio.NewReader(conn))
+				if err != nil {
+					t.Logf("reading the request: %v", err)
+					return
+				}
+				if _, err := io.Copy(io.Discard, req.Body); err != nil {
+					t.Logf("reading the request body: %v", err)
+					return
+				}
+				if _, err := io.WriteString(conn, line+"\r\n\r\n"); err != nil {
+					t.Logf("writing the answer: %v", err)
+				}
+			}()
+		}
+	}()
+	return "http://" + listener.Addr().String()
+}
+
+// net/http quotes a malformed status line in its error, so a server can put
+// text into an error without any answer body. With the token read from a
+// file, nothing in the environment or the arguments holds it: only the
+// printer knowing the token it read keeps it out.
+func TestSecurity_TokenInATransportErrorIsRedacted(t *testing.T) {
+	url := rawServer(t, "NOTHTTP"+testToken)
+	path := writeTokenFile(t, testToken+"\n", 0o600)
+	r := runWith(t, map[string]string{envAPIURL: url, envProject: "7"}, runOpts{args: []string{"scan", "--token-file", path}})
+	if r.code != ExitError || !strings.Contains(r.stderr, "NOTHTTP"+redact.Placeholder) {
+		t.Errorf("exit %d, stderr:\n%s", r.code, r.stderr)
+	}
+}
+
+// Reading the token file runs under the run's context: once it ended,
+// nothing is read.
+func TestToken_FileReadFollowsTheContext(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	path := writeTokenFile(t, testToken+"\n", 0o600)
+	token, err := readToken(ctx, path, func(string) string { return "" }, func(string) {})
+	if !errors.Is(err, context.Canceled) || token != "" {
+		t.Errorf("got %q, %v; want context.Canceled", token, err)
+	}
+}
+
+// The token file is read under --timeout: once the run's deadline passed,
+// it is not read at all. The warning about its permissions comes only from
+// a read, so it shows whether one happened; the failure message alone does
+// not, since a run past its deadline reports the timeout whatever failed.
+func TestScan_TokenFileIsReadUnderTheRunDeadline(t *testing.T) {
+	api := newFakeAPI(t)
+	path := writeTokenFile(t, testToken+"\n", 0o644)
+	r := api.run(t, runOpts{args: []string{"scan", "--timeout", "1ns", "--token-file", path}})
+	if r.code != ExitError || strings.Contains(r.stderr, "other users") || !strings.Contains(r.stderr, "timeout") {
+		t.Errorf("exit %d, stderr:\n%s", r.code, r.stderr)
+	}
+	if n := len(api.all()); n != 0 {
+		t.Errorf("%d requests sent", n)
 	}
 }

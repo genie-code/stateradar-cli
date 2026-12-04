@@ -165,3 +165,15 @@ func TestRequest_DriftListMayBeLargerThanOtherAnswers(t *testing.T) {
 		t.Errorf("%d records, %v", len(page.Records), err)
 	}
 }
+
+// The documented defaults: 30 seconds for a GET, 3 minutes for an upload.
+func TestNew_DefaultTimeouts(t *testing.T) {
+	base, err := ParseBaseURL("https://example.com")
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := New(Options{BaseURL: base, Token: "t", UserAgent: "ua"})
+	if c.requestTimeout != 30*time.Second || c.uploadTimeout != 3*time.Minute || c.http.Timeout != 3*time.Minute {
+		t.Errorf("GET %s, upload %s, client %s", c.requestTimeout, c.uploadTimeout, c.http.Timeout)
+	}
+}

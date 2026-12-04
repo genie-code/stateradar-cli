@@ -23,6 +23,9 @@ func TestSanitize(t *testing.T) {
 		{"last C0 and first printable", "\x1f ", `\x1f `},
 		{"last C1 and first after it", "\u009f\u00a0", `\u009f` + "\u00a0"},
 		{"first C1", "~\u0080", `~\u0080`},
+		{"line separator", "x\u2028result: completed", `x\u2028result: completed`},
+		{"paragraph separator", "x\u2029y", `x\u2029y`},
+		{"just around the separators", "\u2027\u202a", "\u2027" + `\u202a`},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -41,6 +44,9 @@ func TestTruncate(t *testing.T) {
 	}{
 		{"short", 80, "short"},
 		{"exactly", 7, "exactly"},
+		{"exactly!", 7, "exactly..."},
+		{"", 0, ""},
+		{"x", 0, "..."},
 		{"abcdefgh", 3, "abc..."},
 		{"äöüß", 2, "äö..."},
 		{"a\x1bbc", 2, "a\x1b..."},

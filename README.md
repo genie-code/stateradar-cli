@@ -5,7 +5,7 @@ or OpenTofu state file for a drift scan, from a laptop or a CI job, and can
 wait for the scan to end and fail the job when drift was found.
 
 It talks to the StateRadar API with a machine API token of one project, and
-uses only the four routes such a token may call:
+calls three of the four routes such a token may use:
 
 - `POST /api/v1/drift/scan` uploads the state and starts a scan.
 - `GET /api/v1/scans/{id}` reads the scan's status.
@@ -65,7 +65,7 @@ Progress goes to standard error, the report to standard output.
 CLI's own (`internal/report/model.go`), not the API's. When the run fails
 before there is a scan result to report (exit 1), standard output stays
 empty and the error is on standard error; when only the drift records could
-not be read, the report carries `findings_error` instead of `findings`.
+not be read, the report carries `findings_error`, with `findings` null.
 
 The findings section lists the project's detected records (status
 `detected`), from this scan and earlier ones, up to 1000 of them; it says how
@@ -113,12 +113,19 @@ Create a token for the project in StateRadar; it is shown once. It is
 There is no flag that takes the token itself, so it never shows in a process
 list or a shell history. The CLI checks its shape before sending it and
 never prints it: not in errors, progress or reports, and not in the
-User-Agent or a URL. No error repeats a path or a value given on the command
-line. Text the server sends back is printed with the token replaced by
-`[api token]`: every answer is redacted as it arrives, before anything is
-cut or escaped, and everything written is redacted once more. Anything that
-looks like a token on the command line or in `STATERADAR_API_TOKEN` is
-redacted the same way from the first line written.
+User-Agent or a URL. Errors never repeat a file path (of `--token-file` or
+STATEFILE) or the token; a network error names the address it requested,
+which is the API address the run was given with the project id or a scan id.
+
+Text the server sends back is printed with the token replaced by
+`[api token]`. Every answer body is examined as it arrives, before anything
+is cut or escaped: each key and string it holds, a key that occurs twice
+included, as written or spelled with JSON escapes. Everything the CLI writes
+is redacted once more, which also covers server text that reaches an error
+outside any body, such as a malformed status line. Anything that looks like
+a token on the command line or in `STATERADAR_API_TOKEN` is redacted the same
+way from the first line written. A token the server splits or encodes in
+some other way is not recognized.
 
 A token file other users can read (any group or other permission bit) gets a
 warning on standard error, and the run goes on. Restrict it with
@@ -148,8 +155,9 @@ through a proxy. TLS certificates are always verified.
 
 Answers are read up to 1 MiB (16 MiB for a drift record page). Text from the
 server, such as resource names and error messages, has control characters,
-escape sequences, bidirectional controls and invalid UTF-8 replaced by
-visible escapes before it reaches a terminal. In `--format json` the same
+escape sequences, bidirectional controls, line and paragraph separators
+(U+2028, U+2029) and invalid UTF-8 replaced by visible escapes before it
+reaches a terminal. In `--format json` the same
 characters are written as `\u` escapes, which decode to the same strings.
 
 The state may hold secrets. StateRadar redacts drift values that are not on
@@ -163,7 +171,10 @@ The CLI is a single binary that needs only network access to StateRadar.
 In any CI system: build it with `make build`, set
 `STATERADAR_API_TOKEN` from the system's secret store and
 `STATERADAR_PROJECT_ID` as a plain variable, then pipe the state into
-`stateradar scan --wait --fail-on-drift`.
+`stateradar scan --wait --fail-on-drift`. In a shell without
+`set -o pipefail` (the `sh` GitLab runs jobs in by default) a failing
+`terraform state pull` does not fail the pipe by itself; the CLI then reads
+an empty state, refuses it and exits 1, so the job still fails.
 
 **GitHub Actions.** Store the token as a repository or environment secret
 and map it to `STATERADAR_API_TOKEN` in the step's `env`, never into the

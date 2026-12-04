@@ -39,6 +39,9 @@ type seen struct {
 	body                   []byte
 }
 
+// maxFakeRequests is more requests than any run of a test makes.
+const maxFakeRequests = 300
+
 // fakeAPI is a scripted StateRadar API. Each route answers from its queue;
 // the last reply repeats once the queue is down to it.
 type fakeAPI struct {
@@ -70,6 +73,13 @@ func (f *fakeAPI) serve(w http.ResponseWriter, r *http.Request) {
 	f.got = append(f.got, seen{method: r.Method, path: r.URL.Path, rawQuery: r.URL.RawQuery, header: r.Header.Clone(), body: body})
 	var next reply
 	switch {
+	case len(f.got) > maxFakeRequests:
+		// A run that loops (a retry or wait bound that broke) ends here, in
+		// a moment, instead of when the test binary times out.
+		next = reply{status: http.StatusBadRequest, body: errorBody("the fake API's request cap was reached")}
+		if len(f.got) == maxFakeRequests+1 {
+			f.t.Errorf("more than %d requests: a retry or wait bound is broken", maxFakeRequests)
+		}
 	case r.Method == http.MethodPost && r.URL.Path == "/api/v1/drift/scan":
 		next = pop(&f.upload)
 	case r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, "/api/v1/scans/"):

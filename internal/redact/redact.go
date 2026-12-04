@@ -59,11 +59,23 @@ func one(s, secret string) string {
 }
 
 // JSON returns body with secret taken out of every string it decodes to,
-// object keys included. JSON can spell a character as a \u escape, so a
-// search of the raw bytes is not enough: a body that holds an escape is
-// decoded, redacted and encoded again. A body that is not one JSON value is
-// redacted as bytes; the caller refuses it anyway. The body is returned
-// unchanged when nothing in it decodes to the secret.
+// object keys included.
+//
+// What it returns is what the API decoders read, so every string they can
+// decode from it must have been examined. A plain search of the bytes is not
+// enough, since JSON can spell a character as a \u escape, and a decoded tree
+// is not enough either: a map keeps only the last copy of a key that occurs
+// twice, while encoding/json decoding into a struct merges both copies. So
+// the body is examined as a stream of tokens, which visits every key and
+// every string, duplicates included, and builds nothing:
+//
+//   - nothing decodes to the secret: the body is returned as it is;
+//   - something does: the body is decoded, redacted and encoded again, and
+//     that is returned, never the original, even when the redacted tree no
+//     longer shows where the secret was (a duplicate it dropped);
+//   - the body is not exactly one JSON value, or cannot be rebuilt: it is
+//     redacted as bytes. The decoders refuse such a body as a whole, so none
+//     of its strings reaches the output.
 func JSON(body []byte, secret string) []byte {
 	if secret == "" {
 		return body
@@ -71,6 +83,55 @@ func JSON(body []byte, secret string) []byte {
 	if !bytes.Contains(body, []byte(secret)) && !bytes.Contains(body, []byte(`\u`)) {
 		return body
 	}
+	found, wellFormed := streamHolds(body, secret)
+	switch {
+	case !wellFormed:
+		return []byte(String(string(body), secret))
+	case !found:
+		return body
+	}
+	return rebuilt(body, secret)
+}
+
+// streamHolds reports whether any key or string of body decodes to
+// something holding secret, and whether body is exactly one JSON value. It
+// stops at the first find. Token returns keys as strings too, so the one
+// check covers both.
+func streamHolds(body []byte, secret string) (found, wellFormed bool) {
+	dec := json.NewDecoder(bytes.NewReader(body))
+	// Numbers are left unparsed: one out of float64's range would otherwise
+	// fail here, while the API decoders skip it in a field they do not know.
+	dec.UseNumber()
+	depth, values := 0, 0
+	for {
+		tok, err := dec.Token()
+		if errors.Is(err, io.EOF) {
+			return false, values == 1
+		}
+		if err != nil {
+			return false, false
+		}
+		switch t := tok.(type) {
+		case json.Delim:
+			if t == '{' || t == '[' {
+				depth++
+				continue
+			}
+			depth--
+		case string:
+			if strings.Contains(t, secret) {
+				return true, true
+			}
+		}
+		if depth == 0 {
+			values++
+		}
+	}
+}
+
+// rebuilt decodes body, redacts every string and key, and encodes it again;
+// it falls back to redacting the bytes when that fails.
+func rebuilt(body []byte, secret string) []byte {
 	dec := json.NewDecoder(bytes.NewReader(body))
 	// Numbers stay as written, so ids above 2^53 survive the round trip.
 	dec.UseNumber()
@@ -81,43 +142,30 @@ func JSON(body []byte, secret string) []byte {
 	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
 		return []byte(String(string(body), secret))
 	}
-	redacted, changed := walk(value, secret)
-	if !changed {
-		return body
-	}
-	out, err := json.Marshal(redacted)
+	out, err := json.Marshal(walk(value, secret))
 	if err != nil {
 		return []byte(String(string(body), secret))
 	}
 	return out
 }
 
-// walk redacts every string in a decoded JSON value and reports whether it
-// changed any.
-func walk(value any, secret string) (any, bool) {
+// walk redacts every string and key in a decoded JSON value.
+func walk(value any, secret string) any {
 	switch v := value.(type) {
 	case string:
-		r := String(v, secret)
-		return r, r != v
+		return String(v, secret)
 	case []any:
-		changed := false
 		for i, element := range v {
-			var c bool
-			v[i], c = walk(element, secret)
-			changed = changed || c
+			v[i] = walk(element, secret)
 		}
-		return v, changed
+		return v
 	case map[string]any:
-		changed := false
 		out := make(map[string]any, len(v))
 		for key, element := range v {
-			r, c := walk(element, secret)
-			k := String(key, secret)
-			out[k] = r
-			changed = changed || c || k != key
+			out[String(key, secret)] = walk(element, secret)
 		}
-		return out, changed
+		return out
 	default:
-		return value, false
+		return value
 	}
 }

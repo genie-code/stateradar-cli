@@ -1,9 +1,13 @@
 .PHONY: build test lint vuln fmt-check actionlint shellcheck ci-local clean
 
 VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
+# The recipe reads VERSION from its environment instead of having make paste
+# it into the command line, where the shell would run a command substitution
+# held in a tag name.
+export VERSION
 
 build:
-	go build -trimpath -ldflags="-s -w -X github.com/genie-code/stateradar-cli/internal/version.Version=$(VERSION)" -o bin/stateradar ./cmd/stateradar
+	go build -trimpath -ldflags="-s -w -X github.com/genie-code/stateradar-cli/internal/version.Version=$${VERSION}" -o bin/stateradar ./cmd/stateradar
 
 # -count=1 so every run tests again instead of replaying a cached result.
 test:

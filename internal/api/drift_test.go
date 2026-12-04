@@ -32,6 +32,7 @@ func TestDecodeDriftPage_RefusesWhatCannotBeTrusted(t *testing.T) {
 		"no total":              replace(`"total":9,`, ``),
 		"negative total":        replace(`"total":9`, `"total":-1`),
 		"record without id":     replace(`"id":3,`, ``),
+		"record with id zero":   replace(`"id":3,`, `"id":0,`),
 		"record without status": replace(`"status":"detected",`, ``),
 		"state not a list":      replace(`"expected_state":[{"field":"acl","value":"private","change_type":"modified"}]`, `"expected_state":"acl: private"`),
 		"value not a string":    replace(`"value":"private"`, `"value":1`),

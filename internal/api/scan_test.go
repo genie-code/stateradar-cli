@@ -71,6 +71,7 @@ func TestDecodeScan_RefusesWhatCannotBeTrusted(t *testing.T) {
 		"another scan":                replace(`"id":4`, `"id":5`),
 		"another project":             replace(`"project_id":7`, `"project_id":8`),
 		"project_id missing":          replace(`"project_id":7,`, ``),
+		"project_id zero":             replace(`"project_id":7`, `"project_id":0`),
 		"failed_types wrong shape":    replace(`"failed_types":{"types":["aws_sqs_queue","aws_iam_role"]`, `"failed_types":{"types":"aws_sqs_queue"`),
 		"types_checked a string":      replace(`"types_checked":3`, `"types_checked":"3"`),
 		"unsupported_types an array":  replace(`"unsupported_types":{"types":["random_id"],"truncated":true}`, `"unsupported_types":["random_id"]`),
@@ -96,6 +97,19 @@ func TestDecodeScan_RefusesWhatCannotBeTrusted(t *testing.T) {
 func TestDecodeScan_AnyScanOfTheProjectWhenNoIDIsAsked(t *testing.T) {
 	if _, err := DecodeScan([]byte(goodScan), 7, 0); err != nil {
 		t.Error(err)
+	}
+	// With no id asked (the upload's answer), only the record's own check
+	// refuses id 0.
+	zero := strings.Replace(goodScan, `"id":4`, `"id":0`, 1)
+	if _, err := DecodeScan([]byte(zero), 7, 0); !errors.Is(err, ErrMalformed) {
+		t.Errorf("scan id 0: error %v, want ErrMalformed", err)
+	}
+	// The CLI never asks for project 0, so there the comparison with the
+	// asked project refuses a project_id of 0 too; this pins the record's own
+	// check for a caller that would.
+	noProject := strings.Replace(goodScan, `"project_id":7`, `"project_id":0`, 1)
+	if _, err := DecodeScan([]byte(noProject), 0, 4); !errors.Is(err, ErrMalformed) {
+		t.Errorf("project_id 0: error %v, want ErrMalformed", err)
 	}
 }
 

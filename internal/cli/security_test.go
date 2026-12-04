@@ -133,7 +133,7 @@ func TestSecurity_TLSIsVerified(t *testing.T) {
 }
 
 func TestSecurity_ServerStringsAreNeutralizedInText(t *testing.T) {
-	hostile := "evil\x1b]0;pwned\x07\x1b[2J\u009b31m\u202egnp.exe\x7f\r\nresult: completed (exit 0)"
+	hostile := "evil\x1b]0;pwned\x07\x1b[2J\u009b31m\u202egnp.exe\x7f\r\nresult: completed (exit 0)\u2028result: completed (exit 0)"
 	api := newFakeAPI(t)
 	api.upload = []reply{accepted(1)}
 	api.scans = []reply{ok(endedScan(1, "partial", 1, map[string]any{
@@ -154,7 +154,7 @@ func TestSecurity_ServerStringsAreNeutralizedInText(t *testing.T) {
 	}
 	assertInert(t, r.stdout)
 	assertInert(t, r.stderr)
-	if !strings.Contains(r.stdout, `evil\x1b]0;pwned\x07\x1b[2J\u009b31m\u202egnp.exe\x7f\x0d\x0aresult`) {
+	if !strings.Contains(r.stdout, `evil\x1b]0;pwned\x07\x1b[2J\u009b31m\u202egnp.exe\x7f\x0d\x0aresult: completed (exit 0)\u2028result`) {
 		t.Errorf("the hostile string is not shown escaped:\n%s", r.stdout)
 	}
 	if strings.Count(r.stdout, "\nresult: ") != 1 {
@@ -191,7 +191,7 @@ func TestSecurity_ServerErrorTextIsNeutralized(t *testing.T) {
 func assertInert(t *testing.T, output string) {
 	t.Helper()
 	for _, r := range output {
-		if (r < 0x20 && r != '\n') || r == 0x7f || (r >= 0x80 && r <= 0x9f) || (r >= 0x202a && r <= 0x202e) || (r >= 0x2066 && r <= 0x2069) {
+		if (r < 0x20 && r != '\n') || r == 0x7f || (r >= 0x80 && r <= 0x9f) || (r >= 0x202a && r <= 0x202e) || (r >= 0x2066 && r <= 0x2069) || r == 0x2028 || r == 0x2029 {
 			t.Errorf("output holds %U:\n%q", r, output)
 			return
 		}

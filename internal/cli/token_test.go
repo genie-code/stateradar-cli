@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"unicode/utf8"
 )
 
 const otherToken = "sr_OTHERtoken0123456789abcdefghijklmnopqrstu"
@@ -100,6 +101,7 @@ func TestToken_RefusedLocally(t *testing.T) {
 		{"short", "sr_SENTINELshort"},
 		{"long", testToken + "x"},
 		{"no prefix", "xx_SENTINELtoken0123456789abcdefghijklmnopqrst"},
+		{"the body alone, 43 long", strings.TrimPrefix(testToken, tokenPrefix)},
 		{"a JWT", "eyJhbGciOiJIUzI1NiJ9.SENTINELpayload.sig"},
 		{"padding", "sr_SENTINELtoken0123456789abcdefghijklmnopqr="},
 		{"space inside", "sr_SENTINELtoken0123456789abcdefgh ijklmnopqr"},
@@ -196,6 +198,9 @@ func TestFlags_Errors(t *testing.T) {
 		{[]string{"scan", "---x"}, "invalid flags"},
 		{[]string{"scan", "--format", "yaml"}, "--format must be text or json"},
 		{[]string{"scan", "--timeout", "-5s"}, "--timeout must be a positive duration"},
+		{[]string{"scan", "--timeout", "-1s"}, "--timeout must be a positive duration"},
+		{[]string{"scan", "--timeout", "0"}, "--timeout must be a positive duration"},
+		{[]string{"scan", "--timeout", "0s"}, "--timeout must be a positive duration"},
 		{[]string{"scan", "--project", "0"}, "the project id must be a positive whole number"},
 		{[]string{"scan", "--project", "seven"}, "the project id must be a positive whole number"},
 	}
@@ -292,5 +297,16 @@ func TestToken_FileReadIsBounded(t *testing.T) {
 	_, err := firstLineOf(r)
 	if !errors.Is(err, errTokenLineTooLong) || r.taken > maxTokenFileBytes+1 {
 		t.Errorf("error %v after %d bytes, want errTokenLineTooLong after at most %d", err, r.taken, maxTokenFileBytes+1)
+	}
+}
+
+// The help texts fit a terminal 80 columns wide.
+func TestUsage_LinesFitEightyColumns(t *testing.T) {
+	for name, text := range map[string]string{"main": mainUsage, "scan": scanUsage} {
+		for i, line := range strings.Split(text, "\n") {
+			if n := utf8.RuneCountInString(line); n > 80 {
+				t.Errorf("%s help, line %d is %d columns: %q", name, i+1, n, line)
+			}
+		}
 	}
 }

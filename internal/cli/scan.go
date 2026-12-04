@@ -21,8 +21,9 @@ import (
 const maxInterruptedRetries = 2
 
 func runScan(ctx context.Context, env Environment, args []string, errs *printer) int {
-	// Before anything can repeat them: whatever looks like a token on the
-	// command line, and the token in the environment.
+	// Defence in depth, from the first line written: whatever looks like a
+	// token on the command line or in the environment. No message repeats an
+	// argument or a variable, so these only matter if that rule breaks.
 	errs.addTokenShaped(args...)
 	errs.addTokenShaped(env.getenv(envAuth))
 	flags, err := parseScanFlags(args)
@@ -49,6 +50,9 @@ func runScan(ctx context.Context, env Environment, args []string, errs *printer)
 		errs.say("stateradar scan: %s", s.failure(ctx, runCtx, err))
 		return ExitError
 	}
+	// Answer bodies are redacted as they arrive, but an error of net/http can
+	// quote what a server sent outside any body (a malformed status line),
+	// and a token read from a file is nowhere else the printer would find it.
 	errs.addSecret(token)
 	s.state, err = input.Read(runCtx, input.Source{Path: cfg.stateFile, Stdin: env.Stdin, StdinIsTerminal: env.StdinIsTerminal})
 	if err != nil {

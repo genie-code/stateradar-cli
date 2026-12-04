@@ -16,8 +16,8 @@ Uploads a Terraform or OpenTofu state (format version 4, the output of
 terraform state pull or tofu state pull, not show -json) for a drift scan of
 one project. STATEFILE is a path to a regular file or a pipe; "-", or no
 STATEFILE when standard input is not a terminal, reads the state from
-standard input. Flags go before STATEFILE. The state is held in memory only, never written to disk, and never
-printed.
+standard input. Flags go before STATEFILE. The state is held in memory
+only, never written to disk, and never printed.
 
 Flags:
   --project ID          the project to scan (or STATERADAR_PROJECT_ID)
