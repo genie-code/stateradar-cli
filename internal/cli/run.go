@@ -6,6 +6,7 @@ import (
 	"context"
 	"io"
 
+	"github.com/genie-code/stateradar-cli/internal/report"
 	"github.com/genie-code/stateradar-cli/internal/version"
 )
 
@@ -31,8 +32,10 @@ func Run(ctx context.Context, env Environment) int {
 }
 
 // writeOut writes text to standard output, which is what the run reports.
+// The texts are this program's own, which the command guard leaves as they
+// are; it runs anyway, so nothing reaches standard output without it.
 func writeOut(w io.Writer, text string, errs *printer) int {
-	if _, err := io.WriteString(w, text); err != nil {
+	if _, err := io.WriteString(w, report.NeutralizeCommands(text)); err != nil {
 		errs.say("stateradar: writing the output: %v", err)
 		return ExitError
 	}

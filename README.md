@@ -183,6 +183,23 @@ escape sequences, bidirectional controls, line and paragraph separators
 reaches a terminal. In `--format json` the same
 characters are written as `\u` escapes, which decode to the same strings.
 
+So that server text does not turn a printed line into a GitHub Actions
+workflow command, the CLI's reports, help, progress, warnings and errors
+pass a guard written against the command parsing of the runner
+(`actions/runner` v2.338.2), which looks for a command in a line that, after
+leading white space, starts with `::`, or that holds `##[` anywhere.
+In text, the first colon of a `::` that starts a line is printed as `\x3a`
+and the first `#` of a `##[` as `\x23`. In the `--format json` document,
+where no line can start with `::`, the `#` is written as `\u0023`, which
+decodes to the same string. The runner matches these prefixes with
+culture-sensitive string comparisons, which can pass over characters a
+collation ignores, so the guard also skips invisible format characters, such
+as a soft hyphen or a zero-width space, before and inside a prefix. `::`
+after other text, as in `2001:db8::1`, is printed as it is. The guard
+behaves the same in every environment, whether `GITHUB_ACTIONS` is set or
+not. It was tested against a model of the runner's parsing, not on a
+runner, and the log commands of other CI systems are not covered.
+
 The state may hold secrets. StateRadar redacts drift values that are not on
 its disclosure list, and the CLI prints only what the API returns. Note that
 a 400 for a state the API cannot parse can quote part of the state, for
