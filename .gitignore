@@ -1,0 +1,48 @@
+# Build output
+bin/
+dist/
+
+# Test binary, built with `go test -c`, and coverage output
+*.test
+*.out
+
+# Go workspace file
+go.work
+go.work.sum
+
+# Environment files
+.env
+.env.*
+.envrc
+
+# Terraform and OpenTofu files. State holds resource attributes in plain
+# text, secrets included, for example a state kept around to test uploads.
+*.tfstate
+*.tfstate.*
+# Provider binaries and module cache; can also hold a backend config with
+# credentials.
+.terraform/
+# Variable files usually hold secrets.
+*.tfvars
+*.tfvars.json
+# Crash logs, which can hold resource values and credentials.
+crash.log
+crash.*.log
+
+# AWS credentials
+.aws/
+/credentials
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Logs
+*.log

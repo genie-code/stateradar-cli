@@ -1,0 +1,16 @@
+# Every optional check of the pinned shellcheck (SHELLCHECK_IMAGE in the
+# Makefile), listed by name rather than enable=all so that upgrading shellcheck
+# never adopts a new check unreviewed. A line that deliberately does not follow
+# one carries a disable directive with a "reason:" comment, never a file-wide
+# disable. The standard these enforce is in README.md, "Shell scripts".
+enable=add-default-case
+enable=avoid-negated-conditions
+enable=avoid-nullary-conditions
+enable=check-extra-masked-returns
+enable=check-set-e-suppressed
+enable=check-unassigned-uppercase
+enable=deprecate-which
+enable=quote-safe-variables
+enable=require-double-brackets
+enable=require-variable-braces
+enable=useless-use-of-cat

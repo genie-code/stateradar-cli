@@ -1,0 +1,7 @@
+# ubuntu-26.04 is a GitHub-hosted runner newer than actionlint 1.7.12, which
+# rejects labels it does not know. Declaring it as a self-hosted label is the
+# workaround actionlint's own error message points to; drop the entry once the
+# pinned release knows the label.
+self-hosted-runner:
+  labels:
+    - ubuntu-26.04

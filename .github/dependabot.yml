@@ -1,0 +1,24 @@
+# Monthly, one grouped pull request per ecosystem, and no automatic rebasing:
+# every pull request push runs the whole CI workflow, and Actions minutes are
+# limited. When a grouped pull request falls behind main, its update is
+# landed through a feature-branch pull request and the Dependabot one is
+# closed as superseded.
+version: 2
+updates:
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "monthly"
+    rebase-strategy: "disabled"
+    groups:
+      github-actions:
+        patterns: [ "*" ]
+
+  - package-ecosystem: "gomod"
+    directory: "/"
+    schedule:
+      interval: "monthly"
+    rebase-strategy: "disabled"
+    groups:
+      go-modules:
+        patterns: [ "*" ]
