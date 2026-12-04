@@ -92,11 +92,17 @@ func New(opts Options) *Client {
 
 // randomJitter is a whole number of milliseconds in [0, limit].
 func randomJitter(limit time.Duration) time.Duration {
+	//nolint:gosec // jitter between retries, not security
+	return jitterBetween(rand.Int64N, limit)
+}
+
+// jitterBetween scales draw, which returns a number in [0, n), to whole
+// milliseconds in [0, limit]; a limit under a millisecond gives 0.
+func jitterBetween(draw func(n int64) int64, limit time.Duration) time.Duration {
 	if limit < time.Millisecond {
 		return 0
 	}
-	//nolint:gosec // jitter between retries, not security
-	return time.Duration(rand.Int64N(int64(limit/time.Millisecond)+1)) * time.Millisecond
+	return time.Duration(draw(int64(limit/time.Millisecond)+1)) * time.Millisecond
 }
 
 func refuseRedirect(*http.Request, []*http.Request) error {

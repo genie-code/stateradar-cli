@@ -268,6 +268,45 @@ func TestSend_RealJitterStaysInRange(t *testing.T) {
 	}
 }
 
+func TestJitterBetween(t *testing.T) {
+	var asked []int64
+	record := func(pick func(n int64) int64) func(int64) int64 {
+		return func(n int64) int64 {
+			asked = append(asked, n)
+			return pick(n)
+		}
+	}
+	largest := func(n int64) int64 { return n - 1 }
+	smallest := func(int64) int64 { return 0 }
+
+	tests := []struct {
+		name  string
+		limit time.Duration
+		pick  func(n int64) int64
+		want  time.Duration
+		asked []int64
+	}{
+		{"the largest draw gives the limit", 500 * time.Millisecond, largest, 500 * time.Millisecond, []int64{501}},
+		{"the largest draw of a second", time.Second, largest, time.Second, []int64{1001}},
+		{"the smallest draw gives nothing", 500 * time.Millisecond, smallest, 0, []int64{501}},
+		{"a limit between milliseconds is cut", 1500 * time.Microsecond, largest, time.Millisecond, []int64{2}},
+		{"one millisecond", time.Millisecond, largest, time.Millisecond, []int64{2}},
+		{"under a millisecond gives nothing and draws nothing", 999 * time.Microsecond, largest, 0, nil},
+		{"no limit gives nothing and draws nothing", 0, largest, 0, nil},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			asked = nil
+			if got := jitterBetween(record(tt.pick), tt.limit); got != tt.want {
+				t.Errorf("jitter %v, want %v", got, tt.want)
+			}
+			if !slices.Equal(asked, tt.asked) {
+				t.Errorf("drew from %v, want %v", asked, tt.asked)
+			}
+		})
+	}
+}
+
 func TestSend_TheNoteNamesTheTryAndTheCause(t *testing.T) {
 	var notes []string
 	c, _, _ := scripted(t, Options{Progress: func(line string) { notes = append(notes, line) }},
@@ -285,15 +324,9 @@ func TestSend_TheNoteNamesTheTryAndTheCause(t *testing.T) {
 }
 
 func TestSend_AnswersThatAreNotTransientAreNotTriedAgain(t *testing.T) {
-	for _, status := range []int{400, 401, 403, 404, 409, 410, 422, 500, 501, 505, 300, 302, 307, 308} {
+	for _, status := range []int{400, 401, 403, 404, 409, 410, 422, 500, 501, 505, 302, 307, 308} {
 		t.Run(strconv.Itoa(status), func(t *testing.T) {
-			// A 300 without a Location is handed to the caller as an answer;
-			// the other redirects are refused by the client itself.
-			var headers []string
-			if status != http.StatusMultipleChoices {
-				headers = []string{"Location", "/elsewhere"}
-			}
-			c, s, clock := scripted(t, Options{}, answering(status, `{"success":false,"error":"no"}`, headers...))
+			c, s, clock := scripted(t, Options{}, answering(status, `{"success":false,"error":"no"}`, "Location", "/elsewhere"))
 			if _, err := c.GetScan(context.Background(), 7, 1); err == nil {
 				t.Error("no error")
 			}
@@ -305,6 +338,22 @@ func TestSend_AnswersThatAreNotTransientAreNotTriedAgain(t *testing.T) {
 			}
 			if requestsOf(s) != 2 || len(clock.slept()) != 0 {
 				t.Errorf("%d requests and waits %v after the drift list, want 2 and none", requestsOf(s), clock.slept())
+			}
+		})
+	}
+}
+
+// Without a Location, net/http hands a 3xx to the caller as an answer instead
+// of calling CheckRedirect.
+func TestSend_RedirectAnswerWithoutLocationIsNotTriedAgain(t *testing.T) {
+	for _, status := range []int{http.StatusMultipleChoices, http.StatusNotModified, http.StatusTemporaryRedirect, http.StatusPermanentRedirect} {
+		t.Run(strconv.Itoa(status), func(t *testing.T) {
+			c, s, clock := scripted(t, Options{}, answering(status, ""), okScan)
+			if _, err := c.GetScan(context.Background(), 7, 1); !errors.Is(err, ErrRedirect) {
+				t.Errorf("error %v, want ErrRedirect", err)
+			}
+			if requestsOf(s) != 1 || len(clock.slept()) != 0 {
+				t.Errorf("%d requests and waits %v, want 1 and none", requestsOf(s), clock.slept())
 			}
 		})
 	}
@@ -521,6 +570,46 @@ func TestSend_ConnectionRefusedAndTLSAreNotTriedAgain(t *testing.T) {
 	})
 }
 
+// An https address whose server accepts a connection and closes it before the
+// handshake: the handshake ends in a closed or reset connection, which is tried
+// again, not a certificate failure.
+func TestSend_HandshakeTheServerClosesIsTriedAgain(t *testing.T) {
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := listener.Close(); err != nil {
+			t.Logf("closing the listener: %v", err)
+		}
+	})
+	var accepted atomic.Int32
+	go func() {
+		for {
+			conn, err := listener.Accept()
+			if err != nil {
+				return
+			}
+			accepted.Add(1)
+			if err := conn.Close(); err != nil {
+				t.Logf("closing a connection: %v", err)
+			}
+		}
+	}()
+	clock := &testClock{now: time.Now()}
+	c := clientAt(t, "https://"+listener.Addr().String(), Options{Clock: clock})
+
+	_, err = c.GetScan(context.Background(), 7, 1)
+
+	var verification *tls.CertificateVerificationError
+	if err == nil || errors.As(err, &verification) || (!errors.Is(err, io.EOF) && !errors.Is(err, syscall.ECONNRESET)) {
+		t.Errorf("error %v, want the closed or reset handshake", err)
+	}
+	if accepted.Load() != 3 || !slices.Equal(clock.slept(), []time.Duration{500 * time.Millisecond, time.Second}) {
+		t.Errorf("%d connections and waits %v, want 3 and [500ms 1s]", accepted.Load(), clock.slept())
+	}
+}
+
 func TestSend_NoTryAfterTheRunEnded(t *testing.T) {
 	t.Run("cancelled while waiting", func(t *testing.T) {
 		ctx, cancel := context.WithCancel(context.Background())
@@ -645,11 +734,18 @@ func TestTransportNote(t *testing.T) {
 		{"the request's own timeout", &requestTimeoutError{after: 30 * time.Second}, "the API did not answer within 30s"},
 		{"a timeout of net/http", wrap(timeoutError{timeout: true}), slow},
 		{"a deadline error", wrap(context.DeadlineExceeded), slow},
+		{"a name lookup that times out", wrap(&net.OpError{Op: "dial", Net: "tcp", Err: &net.DNSError{Err: "i/o timeout", Name: "x.example.com", IsTimeout: true}}), slow},
+		{"a TLS handshake the server closes", wrap(io.EOF), closed},
+		{"a TLS handshake the server resets", wrap(opError(syscall.ECONNRESET)), reset},
+		{"a TLS handshake timeout", wrap(timeoutError{timeout: true}), slow},
 
 		{"not a timeout", wrap(timeoutError{}), ""},
 		{"connection refused", wrap(opError(syscall.ECONNREFUSED)), ""},
 		{"no route", wrap(opError(syscall.EHOSTUNREACH)), ""},
-		{"a failed name lookup", wrap(&net.DNSError{Err: "no such host", Name: "x.example.com"}), ""},
+		{"a name that does not exist", wrap(&net.OpError{Op: "dial", Net: "tcp", Err: &net.DNSError{Err: "no such host", Name: "x.example.com", IsNotFound: true}}), ""},
+		{"a name lookup that fails without timing out", wrap(&net.DNSError{Err: "server misbehaving", Name: "x.example.com"}), ""},
+		{"a remote TLS alert", wrap(&net.OpError{Op: "remote error", Err: errors.New("tls: bad certificate")}), ""},
+		{"http answered to an https request", wrap(errors.New("http: server gave HTTP response to HTTPS client")), ""},
 		{"an unknown error", wrap(errors.New("some other failure")), ""},
 		{"a malformed answer", wrap(errors.New("malformed HTTP response")), ""},
 		{"a cancelled request", wrap(context.Canceled), ""},
@@ -662,17 +758,16 @@ func TestTransportNote(t *testing.T) {
 		{"a wrong host name", wrap(x509.HostnameError{Host: "x"}), ""},
 		{"an invalid certificate", wrap(x509.CertificateInvalidError{Reason: x509.Expired}), ""},
 		{"not TLS at all", wrap(tls.RecordHeaderError{Msg: "first record does not look like a TLS handshake"}), ""},
-		{"a TLS alert", wrap(tls.AlertError(42)), ""},
 
 		// Whatever else a chain holds, a refusal on the connection's security
 		// or on the redirect rule is final.
 		{"verification and a reset", errors.Join(refused, syscall.ECONNRESET), ""},
 		{"verification and an EOF", errors.Join(refused, io.EOF), ""},
+		{"verification of any cause and an EOF", errors.Join(&tls.CertificateVerificationError{Err: x509.SystemRootsError{}}, io.EOF), ""},
 		{"an unknown authority and an EOF", errors.Join(x509.UnknownAuthorityError{}, io.EOF), ""},
 		{"a wrong host name and an EOF", errors.Join(x509.HostnameError{}, io.ErrUnexpectedEOF), ""},
 		{"an invalid certificate and a reset", errors.Join(x509.CertificateInvalidError{}, syscall.ECONNRESET), ""},
 		{"not TLS and a timeout", errors.Join(tls.RecordHeaderError{}, timeoutError{timeout: true}), ""},
-		{"an alert and a reset", errors.Join(tls.AlertError(40), syscall.ECONNRESET), ""},
 		{"a redirect and an EOF", errors.Join(ErrRedirect, io.EOF), ""},
 		{"too large and an EOF", errors.Join(ErrTooLarge, io.ErrUnexpectedEOF), ""},
 	}

@@ -13,7 +13,7 @@ import (
 	"time"
 )
 
-// A GET that failed in a way another try may not is tried again, up to
+// A GET that failed in a way another try may fix is tried again, up to
 // maxTries tries in all. Both kinds of failure draw on the same budget, and a
 // 429 or 503 (the server's own wait, see send) does not.
 const (
@@ -52,8 +52,10 @@ func transient(ctx context.Context, req request, a *answer, err error) string {
 }
 
 // transportNote is the line for a transport error that is known to be
-// transient, or "". The list is closed: an error nobody classified, a refused
-// connection and a failed name lookup included, is not tried again.
+// transient, or "". The list is closed: an error nobody classified is not
+// tried again, a refused connection and a name that does not exist included.
+// A name lookup or a TLS handshake that times out, and a handshake the server
+// closes or resets, reach the entries below and are tried again.
 func transportNote(err error) string {
 	if refusedForGood(err) {
 		return ""
@@ -73,21 +75,22 @@ func transportNote(err error) string {
 	return ""
 }
 
-// refusedForGood is an error that a second try cannot fix, and that must
-// never be tried again even when something else in its chain looks transient:
-// a refused redirect, an answer that is too large, and every way a TLS
-// connection is refused on its certificate or its protocol.
+// refusedForGood is an error that is never tried again, even when something
+// else in its chain looks transient: a refused redirect, an answer that is too
+// large, and a failure to verify the server's certificate, or a reply that is
+// not TLS, whatever it is joined with. A TLS alert the server sends is not in
+// this list: it is not tried again because no entry of transportNote matches
+// it (tls.AlertError is produced only for QUIC, not for a TCP connection).
 func refusedForGood(err error) bool {
 	var verification *tls.CertificateVerificationError
 	var unknownAuthority x509.UnknownAuthorityError
 	var hostname x509.HostnameError
 	var invalid x509.CertificateInvalidError
 	var record tls.RecordHeaderError
-	var alert tls.AlertError
 	return errors.Is(err, ErrRedirect) || errors.Is(err, ErrTooLarge) ||
 		errors.As(err, &verification) || errors.As(err, &unknownAuthority) ||
 		errors.As(err, &hostname) || errors.As(err, &invalid) ||
-		errors.As(err, &record) || errors.As(err, &alert)
+		errors.As(err, &record)
 }
 
 // backoff is the wait after the failed-th failed try: retryBase doubled once

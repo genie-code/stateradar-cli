@@ -97,8 +97,8 @@ API. A second signal kills the process at once.
   again, twice at most.
 - A 404 for the scan right after the upload is retried for 30 seconds.
 - A scan that ends `failed` with the reason `interrupted` (the instance
-  running it stopped) is uploaded again, twice at most. No other failure is
-  retried.
+  running it stopped) is uploaded again, twice at most. No other scan
+  failure is retried.
 - A poll or a read of the drift records (the `GET` requests) that got a 502
   or 504, or a transport error from the list below, is sent again: 3 tries
   in all, whatever mix of failures they were. The wait is about half a second
@@ -111,12 +111,15 @@ API. A second signal kills the process at once.
 - The transport errors sent again are: a connection closed before an answer
   (end of file, unexpected end of file), a reset, aborted or broken
   connection, no answer within the 30 seconds one request is given, and any
-  other network timeout. A refused connection, a failed name lookup, a TLS
-  or certificate error, a refused redirect and any error not in that list
-  end the run at once.
+  other network timeout. That includes a name lookup or a TLS handshake that
+  times out, and a handshake the server closes or resets. These end the run
+  at once: a refused connection, a name that does not exist, a certificate
+  or other TLS or protocol failure (an untrusted or invalid certificate, a
+  wrong host name, an alert from the server, a plain http answer to an https
+  request), a refused redirect, and any error not in the list above.
 - The upload (`POST`) is not sent again after any of these, and a 400, 401,
   500 or 501 is not retried on any request.
-- Every other error ends the run.
+- Every other error not listed above ends the run.
 
 ## The API token
 
