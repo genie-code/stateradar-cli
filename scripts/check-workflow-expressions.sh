@@ -10,9 +10,15 @@
 #
 # Usage: scripts/check-workflow-expressions.sh WORKFLOW...
 #
-# It reads the YAML as text: a run: key and every line indented deeper than
-# that key after it are the script, which fits the block and plain scalars
-# the workflows here use.
+# It reads the YAML as text: a run key (run, "run" or 'run', with or without
+# spaces before the colon) and every line after it indented deeper than the
+# key are the script, which fits the block and plain scalars the workflows
+# here use. It does not see a step written as a flow mapping
+# ({run: ...}), a script reached through a YAML alias, files it is not given
+# (the Makefile passes .github/workflows/*.yml and *.yaml, so a composite
+# action's action.yml elsewhere is not read), or code an action runs from an
+# input (actions/github-script). It guards against an accidental expression,
+# not against a determined author.
 #
 # Requires: bash 4.4+ and awk.
 set -euo pipefail
@@ -34,16 +40,22 @@ die() {
 
 # Prints "file:line: text" for each line of a run script that holds "${{".
 run_expressions() {
-  awk '
+  awk -v q="'" '
     function indent(line) { match(line, /^[ ]*/); return RLENGTH }
+    BEGIN { run_key = "^(run|\"run\"|" q "run" q ")[ ]*:([ \t]|$)" }
     FNR == 1 { in_run = 0 }
     in_run && $0 !~ /^[[:space:]]*$/ && indent($0) <= run_col { in_run = 0 }
     in_run && /\$\{\{/ { print FILENAME ":" FNR ": " $0; next }
     in_run { next }
-    /^[ ]*(-[ ]+)?run:/ {
-      run_col = index($0, "run:") - 1
-      in_run = 1
-      if (substr($0, run_col + 5) ~ /\$\{\{/) { print FILENAME ":" FNR ": " $0 }
+    {
+      match($0, /^[ ]*(-[ ]+)?/)
+      key_col = RLENGTH
+      rest = substr($0, key_col + 1)
+      if (rest ~ run_key) {
+        run_col = key_col
+        in_run = 1
+        if (substr(rest, index(rest, ":") + 1) ~ /\$\{\{/) { print FILENAME ":" FNR ": " $0 }
+      }
     }
   ' "$@"
 }

@@ -20,8 +20,9 @@ builds:
     # .Version is the tag without its v, so the binary reports the tag itself,
     # as `make build` stamps it. A snapshot goes through the same expression
     # with the snapshot version, and make release-check compares what the
-    # binary prints with it: a mistyped -X path still builds, and would only
-    # show there.
+    # binary prints with it: a mistyped -X path still builds, and shows only
+    # there. A release build has .git, so Go stamps the module version from
+    # the tag and the binary prints the tag even when -X missed.
     ldflags:
       - -s -w -X github.com/genie-code/stateradar-cli/internal/version.Version=v{{ .Version }}
     mod_timestamp: "{{ .CommitTimestamp }}"

@@ -23,26 +23,42 @@ make test           # go test -race -count=1 ./...
 make lint           # golangci-lint, pinned image
 make vuln           # govulncheck, pinned version
 make fmt-check      # gofmt
-make actionlint     # workflow lint, pinned image
+make actionlint     # workflow lint and release workflow checks, pinned images
 make shellcheck     # shell scripts, pinned image
-make release-check  # GoReleaser check and snapshot build, pinned image
+make release-check  # GoReleaser check, snapshot build, release script tests
 make ci-local       # every CI check, on a clean checkout of HEAD
 ```
 
-Docker is a prerequisite: `lint`, `actionlint`, `shellcheck` and
-`release-check` run pinned images, with no network and the sources mounted
-read-only, so a local run checks with the same releases as CI. `make
-ci-local` checks out `HEAD` into a temporary worktree, so uncommitted changes
-play no part, and refuses a workflow whose jobs or run steps it does not
-mirror. When CI gains a job, add it to `scripts/ci-local.sh` in the same
-change.
+Docker and jq are prerequisites, and `release-check` also needs zip:
+`lint`, `actionlint`, `shellcheck` and `release-check` run pinned images,
+with no network and the sources mounted read-only, so a local run checks
+with the same releases as CI. `make ci-local` checks out `HEAD` into a
+temporary worktree, so uncommitted changes play no part, and refuses a
+`.github/workflows/ci.yml` whose jobs or run steps it does not mirror. It
+reads only `ci.yml`: when CI gains a job, add it to `scripts/ci-local.sh` in
+the same change.
+
+The release workflow, `.github/workflows/release.yml`, runs only for release
+tags, so no CI check runs its steps. What checks it instead: `make actionlint`
+lints it, refuses a `${{ }}` expression in a run script of any workflow
+(`scripts/check-workflow-expressions.sh`), and pins the release workflow's
+trigger, permissions, concurrency and steps
+(`scripts/check-release-workflow.sh`); `make release-check` builds a
+snapshot with its GoReleaser configuration and tests the guards of the
+scripts it calls (`scripts/test-release-scripts.sh`). The workflow check
+guards against an accidental change, not against an author who changes the
+workflow and the check together; review is the control for that.
 
 `make release-check` runs `goreleaser check` on `.goreleaser.yaml` and a
 snapshot build of the six release archives into `dist/`, then checks the
-file names, the checksums file, what each archive holds, and that the linux
-binary of the Docker host's architecture prints the snapshot version
-(`stateradar v0.0.0-snapshot`). The last check is the one that catches a
-mistyped `-X` path, which still builds.
+file names, the checksums file, that each archive holds exactly `LICENSE`,
+`README.md` and the binary as regular files, and that the linux binary of
+the Docker host's architecture prints the snapshot version
+(`stateradar v0.0.0-snapshot`). That last check is where a mistyped `-X`
+path shows: the snapshot is built without `.git`, so nothing else stamps a
+version. A release build has `.git`, and Go stamps the module version from
+the tag, so there the binary prints the tag even when `-X` missed. Last, it
+runs the release scripts' guard cases.
 
 CI runs on pull requests to `main` and `develop` only. The release workflow
 runs on pushed tags that look like release versions (see
@@ -121,13 +137,18 @@ commit that is on `origin/main`.
   no network, builds the archives from the tag, refusing a dirty tree or a
   tag that does not name the checked-out commit. The archives and the
   checksums file are checked as in `make release-check` (the binary must
-  print the tag), and handed to `publish` as a workflow artifact.
+  print the tag; with `.git` present it does even when `-X` missed, which
+  is why the snapshot check matters), and handed to `publish` as a workflow
+  artifact.
 - `publish` (`contents: write`, `id-token: write`, `attestations: write`)
-  runs no build tool. It checks the files again, attests all seven with
+  runs no build tool. It checks the files again, under the version of the
+  same tag it publishes, attests all seven with
   `actions/attest-build-provenance`, confirms through the GitHub API that the
   tag still names the built commit and that the tag has no release yet,
   creates the release as a draft with the files attached, compares the
-  digests GitHub stored with the files, and only then publishes it. A
+  digests GitHub stored with the files (which catches a bad or partial
+  upload, not a change by someone who may write to the repository: a draft
+  stays open to them until it is published), and only then publishes it. A
   pre-release is published as such and not marked latest.
 - One run per tag at a time; a later run does not cancel a run in progress.
 
@@ -136,13 +157,34 @@ machine, from two checkout paths): `-trimpath`, the commit time as the file
 times, and root as the owner in the archives. Builds on different machines
 were not compared.
 
-What the workflow does not do: it does not make a release immutable. Unless
-the repository's immutable releases setting is on, anyone who may write to
-the repository can still change the assets of a published release, and
-move or delete its tag. A replaced asset does not match the attestation of
+What the workflow does not do: it does not make a release immutable.
+Without the repository's immutable releases setting, anyone who may write
+to the repository can change the assets of a published release and move or
+delete its tag. With the setting on, a published release's assets and its
+tag are locked while the release exists; deleting the release lets the tag
+be deleted, but its name cannot be used again. A replaced asset does not
+match the attestation of
 the original, so `gh attestation verify` fails for it unless a workflow run
 of this repository attested the replacement too; nothing in the workflow
 stops the change itself.
+
+### Before the first release
+
+Artifact attestations need the repository to be public: on the GitHub Free,
+Pro and Team plans they are available for public repositories only, and a
+private repository needs GitHub Enterprise Cloud. A tag pushed while the
+repository is private is expected to fail at the attest step (untried),
+after `build` built the files. The attest step runs before
+`scripts/publish-release.sh`, so no draft and no release exist then and
+nothing was published; since no release used the tag, it can be deleted by
+hand and pushed again once the repository is public.
+
+### Changing the release workflow
+
+The release workflow runs only for release tags, so a change to it, to a
+script it calls, or a Dependabot bump of an action it uses is first run by
+a real release. After such a change, cut a pre-release (`vX.Y.Z-rc.N`) and
+verify it before the next release.
 
 ### When something goes wrong
 
@@ -154,6 +196,10 @@ Tags are not moved or deleted to repair a release; a fix is a new version.
 - **A step failed for a passing reason** (a runner, network or API error):
   re-run the failed jobs. If `publish` left a draft release, delete the
   draft first: `publish` refuses to publish while the tag has a release.
+- **The workflow itself is broken**: a re-run keeps the run's commit, the
+  tagged one, and with it the workflow as that commit has it, so a re-run
+  never picks up a fix. Fix the workflow on `main` and release a new
+  version.
 - **A published release is wrong**: publish the fix as the next patch
   version and edit the bad release's notes to say so. Delete it only if it
   is harmful, since pinned downloads of it then break; with immutable
@@ -165,3 +211,12 @@ GoReleaser (`GORELEASER_IMAGE`) and the other tool images are pinned by
 version tag in the `Makefile`; Dependabot is not configured for them, so
 they are updated by hand. The actions in the workflows are pinned by
 version tag and updated by Dependabot.
+
+The release binaries are built with the Go inside the GoReleaser image,
+while `make vuln` in CI scans with the Go that `actions/setup-go` installs
+(`go-version` in `.github/workflows/ci.yml`). Nothing ties the two
+together, and a Go security release reaches the scan before it reaches a
+GoReleaser image. After a Go security release, bump `GORELEASER_IMAGE` by
+hand to a release built with it, run `make release-check`, and read the Go
+version the binary records with `go version -m` on the linux binary under
+`dist/`. This is a manual check; nothing enforces it.

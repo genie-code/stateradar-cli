@@ -114,8 +114,10 @@ main() {
   notes="stateradar ${tag}, built from ${built_commit}. How to install it and verify the files (sha256sum and gh attestation verify): https://github.com/${repo}/blob/${tag}/README.md#install"
   gh release create "${tag}" "${files[@]}" --repo "${repo}" --verify-tag --draft \
     --title "${tag}" --notes "${notes}" "${flags[@]}"
-  # A draft's assets can still be changed by anyone who may write to the
-  # repository, so the stored digests are compared before publishing.
+  # The stored digests are compared before publishing, which catches a bad
+  # or partial upload and a mismatch GitHub reports. It does not stop
+  # someone who may write to the repository: a draft stays open to them
+  # until it is published, after this comparison.
   want="$(local_digests "${files[@]}")"
   got="$(release_digests "${repo}" "${tag}")"
   [[ "${got}" == "${want}" ]] || die "the draft release of ${tag} holds '${got//$'\n'/, }', expected '${want//$'\n'/, }'; it stays a draft"

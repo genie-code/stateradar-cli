@@ -64,9 +64,13 @@ fmt-check:
 # container instead of exposing the host file. actionlint accepts a directory
 # as a repository only when a .git entry sits beside .github, so an empty
 # tmpfs stands in for the real one. check-workflow-expressions.sh then
-# refuses any ${{ }} expression in a run script, which actionlint flags only
-# for values it knows to be untrusted.
+# refuses any ${{ }} expression in a run script of a workflow (.yml or .yaml),
+# which actionlint flags only for values it knows to be untrusted, and
+# check-release-workflow.sh pins the shape of the release workflow (trigger,
+# permissions, steps) with the pinned yq. Both read only workflow files, so
+# they run here with the other workflow checks.
 ACTIONLINT_IMAGE := rhysd/actionlint:1.7.12
+YQ_IMAGE := mikefarah/yq:4.54.3
 
 actionlint:
 	@if [ -L .github ] || [ ! -d .github ]; then \
@@ -78,7 +82,8 @@ actionlint:
 		--mount type=bind,source=./.github,target=/repo/.github,readonly \
 		--mount type=tmpfs,target=/repo/.git \
 		$(ACTIONLINT_IMAGE) -color
-	./scripts/check-workflow-expressions.sh .github/workflows/*.yml
+	./scripts/check-workflow-expressions.sh $(wildcard .github/workflows/*.yml .github/workflows/*.yaml)
+	./scripts/check-release-workflow.sh .github/workflows/release.yml $(YQ_IMAGE)
 
 # The pinned release image. It sees only scripts/ and .shellcheckrc, each
 # read-only, and --rcfile keeps a .shellcheckrc deeper in the tree from
@@ -145,7 +150,7 @@ release-check:
 	$(GORELEASER_RUN) $(RELEASE_CHECK_MOUNTS) $(GORELEASER_IMAGE) release --snapshot --skip=publish
 	./scripts/check-release-dist.sh dist $(RELEASE_SNAPSHOT_VERSION)
 	./scripts/check-release-binary.sh dist $(RELEASE_SNAPSHOT_VERSION) $(GORELEASER_IMAGE)
-	./scripts/test-release-scripts.sh dist $(RELEASE_SNAPSHOT_VERSION) $(GORELEASER_IMAGE)
+	./scripts/test-release-scripts.sh dist $(RELEASE_SNAPSHOT_VERSION) $(GORELEASER_IMAGE) $(YQ_IMAGE)
 
 # The release build, meant for .github/workflows/release.yml, which runs it
 # after scripts/release-tag.sh accepted RELEASE_TAG. GoReleaser refuses a

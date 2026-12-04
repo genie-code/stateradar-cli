@@ -4,7 +4,9 @@ name: Release
 # a tags filter, branch pushes never start this workflow. A glob cannot
 # express semantic versioning, so this one only keeps out tags such as v1 or
 # v1.2, and scripts/release-tag.sh then decides exactly, before anything is
-# built. DEVELOPMENT.md describes the procedure.
+# built. DEVELOPMENT.md describes the procedure, and
+# scripts/check-release-workflow.sh pins the shape of this file, so a change
+# to its jobs, steps or permissions needs the same change there.
 on:
   push:
     tags:
@@ -30,7 +32,6 @@ jobs:
       contents: read
     outputs:
       tag: ${{ steps.tag.outputs.tag }}
-      version: ${{ steps.tag.outputs.version }}
       prerelease: ${{ steps.tag.outputs.prerelease }}
 
     steps:
@@ -91,10 +92,12 @@ jobs:
           name: release-files
           path: release
 
+      # The version in the file names is the tag without its v, taken from the
+      # same tag publish-release.sh publishes, so the two cannot disagree.
       - name: Check the release files
         env:
-          RELEASE_VERSION: ${{ needs.build.outputs.version }}
-        run: scripts/check-release-dist.sh release "${RELEASE_VERSION}"
+          RELEASE_TAG: ${{ needs.build.outputs.tag }}
+        run: scripts/check-release-dist.sh release "${RELEASE_TAG#v}"
 
       - name: Attest the release files
         uses: actions/attest-build-provenance@v4

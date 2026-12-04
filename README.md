@@ -39,12 +39,13 @@ binary. For linux on amd64, with the GitHub CLI:
 ```bash
 VERSION=0.1.0
 ARCHIVE="stateradar_${VERSION}_linux_amd64.tar.gz"
+WORKFLOW=https://github.com/genie-code/stateradar-cli/.github/workflows/release.yml
 gh release download "v${VERSION}" --repo genie-code/stateradar-cli \
   --pattern "${ARCHIVE}" --pattern "stateradar_${VERSION}_checksums.txt"
 sha256sum --check --ignore-missing "stateradar_${VERSION}_checksums.txt"
 gh attestation verify "${ARCHIVE}" --repo genie-code/stateradar-cli \
-  --signer-workflow genie-code/stateradar-cli/.github/workflows/release.yml \
-  --source-ref "refs/tags/v${VERSION}"
+  --cert-identity "${WORKFLOW}@refs/tags/v${VERSION}" \
+  --deny-self-hosted-runners
 tar -xzf "${ARCHIVE}" stateradar
 ./stateradar version
 ```
@@ -63,8 +64,11 @@ What the checks prove:
   download, not a replaced one.
 - `gh attestation verify` checks a signed statement, made by a GitHub Actions
   run, that names the archive's sha256. `--repo` requires that run to belong
-  to this repository; `--signer-workflow` and `--source-ref` require it to
-  be the release workflow, started by the tag of that version. The statement
+  to this repository. `--cert-identity` requires the signing certificate to
+  name exactly the release workflow at the tag of that version (gh compares
+  the whole value, so another workflow file or another tag does not match),
+  and `--deny-self-hosted-runners` requires the run to have been on a
+  GitHub-hosted runner, as the release workflow's jobs are. The statement
   also records the commit it was built from. The checksums file is attested
   the same way.
 - Neither shows that the code is safe or free of defects. They tie the file
