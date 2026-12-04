@@ -14,7 +14,8 @@ import (
 const maxLineRunes = 1000
 
 // printer writes progress, warnings and errors to standard error. Every line
-// is redacted, then truncated and sanitized, since lines carry server text.
+// is redacted, then truncated and sanitized, since lines carry server text,
+// and everything written passes report.NeutralizeCommands last.
 type printer struct {
 	w io.Writer
 	// secrets are the API token once it was read, and anything that looks
@@ -31,13 +32,14 @@ func (p *printer) say(format string, args ...any) {
 	p.write(report.Clean(redact.String(fmt.Sprintf(format, args...), p.secrets...), maxLineRunes) + "\n")
 }
 
-// usage writes one of this program's own help texts, as it is.
+// usage writes one of this program's own help texts, which the command
+// guard leaves as they are.
 func (p *printer) usage(text string) {
 	p.write(text)
 }
 
 func (p *printer) write(text string) {
-	if _, err := io.WriteString(p.w, text); err != nil {
+	if _, err := io.WriteString(p.w, report.NeutralizeCommands(text)); err != nil {
 		p.failed = true
 	}
 }

@@ -23,7 +23,9 @@ const (
 var severityOrder = []string{"critical", "high", "medium", "low"}
 
 // WriteText writes the report for people. Every server string is truncated
-// and sanitized on its way out.
+// and sanitized on its way out, and the whole text then passes
+// NeutralizeCommands, so a server string is guarded alike whether or not it
+// starts a line.
 func WriteText(w io.Writer, r Report) error {
 	var b strings.Builder
 	writeScan(&b, r)
@@ -31,7 +33,7 @@ func WriteText(w io.Writer, r Report) error {
 		writeFindings(&b, r.Scan.ProjectID, r.Findings)
 	}
 	fmt.Fprintf(&b, "result: %s (exit %d)\n", r.Outcome, r.ExitCode)
-	_, err := io.WriteString(w, b.String())
+	_, err := io.WriteString(w, NeutralizeCommands(b.String()))
 	return err
 }
 

@@ -212,18 +212,19 @@ func (s *scanRun) failure(signalCtx, runCtx context.Context, err error) string {
 
 // writeReport writes the report to standard output, the API token taken
 // out of it, and returns the exit code, ExitError when the report could not
-// be written.
+// be written. The command guard runs again after the redaction, whose
+// placeholder starts with '[' and so can complete a "##[".
 func writeReport(w io.Writer, format string, rep report.Report, errs *printer) int {
-	write := report.WriteText
+	write, neutralize := report.WriteText, report.NeutralizeCommands
 	if format == formatJSON {
-		write = report.WriteJSON
+		write, neutralize = report.WriteJSON, report.NeutralizeJSONCommands
 	}
 	var out strings.Builder
 	if err := write(&out, rep); err != nil {
 		errs.say("stateradar scan: rendering the result: %v", err)
 		return ExitError
 	}
-	if _, err := io.WriteString(w, redact.String(out.String(), errs.secrets...)); err != nil {
+	if _, err := io.WriteString(w, neutralize(redact.String(out.String(), errs.secrets...))); err != nil {
 		errs.say("stateradar scan: writing the result: %v", err)
 		return ExitError
 	}
