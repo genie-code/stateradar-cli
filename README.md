@@ -115,8 +115,8 @@ API. A second signal kills the process at once.
   times out, and a handshake the server closes or resets. These end the run
   at once: a refused connection, a name that does not exist, a certificate
   or other TLS or protocol failure (an untrusted or invalid certificate, a
-  wrong host name, an alert from the server, a plain http answer to an https
-  request), a refused redirect, and any error not in the list above.
+  wrong host name, an error alert from the server, a plain http answer to an
+  https request), a refused redirect, and any error not in the list above.
 - The upload (`POST`) is not sent again after any of these, and a 400, 401,
   500 or 501 is not retried on any request.
 - Every other error not listed above ends the run.

@@ -78,9 +78,10 @@ func transportNote(err error) string {
 // refusedForGood is an error that is never tried again, even when something
 // else in its chain looks transient: a refused redirect, an answer that is too
 // large, and a failure to verify the server's certificate, or a reply that is
-// not TLS, whatever it is joined with. A TLS alert the server sends is not in
-// this list: it is not tried again because no entry of transportNote matches
-// it (tls.AlertError is produced only for QUIC, not for a TCP connection).
+// not TLS, whatever it is joined with. A TLS error alert the server sends is
+// not in this list: it is not tried again because no entry of transportNote
+// matches it (tls.AlertError is produced only for QUIC, not for a TCP
+// connection).
 func refusedForGood(err error) bool {
 	var verification *tls.CertificateVerificationError
 	var unknownAuthority x509.UnknownAuthorityError

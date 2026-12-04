@@ -526,24 +526,26 @@ func TestSend_ThrottlingDoesNotUseTheTries(t *testing.T) {
 	})
 }
 
-func TestSend_ConnectionRefusedAndTLSAreNotTriedAgain(t *testing.T) {
-	dials := func(c *Client) *atomic.Int32 {
-		var n atomic.Int32
-		transport := c.http.Transport.(*http.Transport)
-		dial := transport.DialContext
-		transport.DialContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
-			n.Add(1)
-			return dial(ctx, network, addr)
-		}
-		return &n
+// countDials counts the connections c makes.
+func countDials(c *Client) *atomic.Int32 {
+	var n atomic.Int32
+	transport := c.http.Transport.(*http.Transport)
+	dial := transport.DialContext
+	transport.DialContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
+		n.Add(1)
+		return dial(ctx, network, addr)
 	}
+	return &n
+}
+
+func TestSend_ConnectionRefusedAndTLSAreNotTriedAgain(t *testing.T) {
 	t.Run("connection refused", func(t *testing.T) {
 		server := httptest.NewServer(http.NotFoundHandler())
 		address := server.URL
 		server.Close()
 		clock := &testClock{now: time.Now()}
 		c := clientAt(t, address, Options{Clock: clock})
-		n := dials(c)
+		n := countDials(c)
 		_, err := c.GetScan(context.Background(), 7, 1)
 		if !errors.Is(err, syscall.ECONNREFUSED) {
 			t.Errorf("error %v, want a refused connection", err)
@@ -558,7 +560,7 @@ func TestSend_ConnectionRefusedAndTLSAreNotTriedAgain(t *testing.T) {
 		t.Cleanup(server.Close)
 		clock := &testClock{now: time.Now()}
 		c := clientAt(t, server.URL, Options{Clock: clock})
-		n := dials(c)
+		n := countDials(c)
 		_, err := c.GetScan(context.Background(), 7, 1)
 		var verification *tls.CertificateVerificationError
 		if !errors.As(err, &verification) {
@@ -607,6 +609,139 @@ func TestSend_HandshakeTheServerClosesIsTriedAgain(t *testing.T) {
 	}
 	if accepted.Load() != 3 || !slices.Equal(clock.slept(), []time.Duration{500 * time.Millisecond, time.Second}) {
 		t.Errorf("%d connections and waits %v, want 3 and [500ms 1s]", accepted.Load(), clock.slept())
+	}
+}
+
+// truncated answers with a 200 and a Content-Length that is more than the
+// bytes sent, so the client sees the body end early. After the partial body it
+// closes the connection, resets it, or says nothing until the client leaves.
+type cutOff int
+
+const (
+	cutClosed cutOff = iota
+	cutReset
+	cutStalled
+)
+
+func truncated(t *testing.T, how cutOff) step {
+	return func(w http.ResponseWriter, _ *http.Request) {
+		conn, _, err := w.(http.Hijacker).Hijack()
+		if err != nil {
+			t.Errorf("hijacking: %v", err)
+			return
+		}
+		defer func() {
+			if err := conn.Close(); err != nil {
+				t.Logf("closing the connection: %v", err)
+			}
+		}()
+		const head = "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 1000\r\nConnection: close\r\n\r\n"
+		if _, err := io.WriteString(conn, head+`{"success":true,"data":{"sc`); err != nil {
+			t.Logf("writing the partial answer: %v", err)
+			return
+		}
+		switch how {
+		case cutReset:
+			if tcp, ok := conn.(*net.TCPConn); ok {
+				if err := tcp.SetLinger(0); err != nil {
+					t.Errorf("setting linger: %v", err)
+				}
+			}
+		case cutStalled:
+			// Read returns once the client closes the connection.
+			if _, err := conn.Read(make([]byte, 1)); err != nil {
+				return
+			}
+		}
+	}
+}
+
+func TestSend_BodyCutOffIsTriedAgain(t *testing.T) {
+	const closed = "the API closed the connection before answering"
+
+	for _, failed := range []int{1, 2} {
+		t.Run(fmt.Sprintf("closed after a partial body, %d times then an answer", failed), func(t *testing.T) {
+			var notes []string
+			steps := append(slices.Repeat([]step{truncated(t, cutClosed)}, failed), okScan)
+			c, s, clock := scripted(t, Options{Progress: func(line string) { notes = append(notes, line) }}, steps...)
+			if _, err := c.GetScan(context.Background(), 7, 1); err != nil {
+				t.Fatalf("error %v", err)
+			}
+			wants := []time.Duration{500 * time.Millisecond, time.Second}[:failed]
+			if requestsOf(s) != failed+1 || !slices.Equal(clock.slept(), wants) {
+				t.Errorf("%d requests and waits %v, want %d and %v", requestsOf(s), clock.slept(), failed+1, wants)
+			}
+			wantNotes := []string{
+				closed + " on try 1 of 3; retrying in 500ms",
+				closed + " on try 2 of 3; retrying in 1s",
+			}[:failed]
+			if !slices.Equal(notes, wantNotes) {
+				t.Errorf("notes %q, want %q", notes, wantNotes)
+			}
+		})
+	}
+}
+
+func TestSend_BodyClosedThreeTimesReturnsTheError(t *testing.T) {
+	c, s, clock := scripted(t, Options{}, truncated(t, cutClosed))
+	_, err := c.GetScan(context.Background(), 7, 1)
+	if !errors.Is(err, io.ErrUnexpectedEOF) || !strings.HasPrefix(err.Error(), "reading the API's answer: ") {
+		t.Errorf("error %v, want the unexpected EOF of reading the answer", err)
+	}
+	if requestsOf(s) != 3 || len(clock.slept()) != 2 {
+		t.Errorf("%d requests and waits %v, want 3 and 2 waits", requestsOf(s), clock.slept())
+	}
+}
+
+func TestSend_BodyResetIsTriedAgain(t *testing.T) {
+	const closed = "the API closed the connection before answering"
+	var notes []string
+	c, s, clock := scripted(t, Options{Progress: func(line string) { notes = append(notes, line) }}, truncated(t, cutReset), okScan)
+	if _, err := c.GetScan(context.Background(), 7, 1); err != nil {
+		t.Fatalf("error %v", err)
+	}
+	// Whether the client sees the reset or only the end of the body
+	// depends on what the kernel kept; both are tried again.
+	if requestsOf(s) != 2 || len(notes) != 1 ||
+		(!strings.HasPrefix(notes[0], "the connection was reset on try 1 of 3; retrying in 500ms") &&
+			!strings.HasPrefix(notes[0], closed+" on try 1 of 3; retrying in 500ms")) {
+		t.Errorf("%d requests, notes %q, waits %v", requestsOf(s), notes, clock.slept())
+	}
+}
+
+func TestSend_BodyStalledIsTriedAgain(t *testing.T) {
+	var notes []string
+	c, s, clock := scripted(t, Options{RequestTimeout: 100 * time.Millisecond,
+		Progress: func(line string) { notes = append(notes, line) }}, truncated(t, cutStalled))
+	_, err := c.GetScan(context.Background(), 7, 1)
+	if err == nil || err.Error() != "reading the API's answer: context deadline exceeded" {
+		t.Errorf("error %v, want the deadline of reading the answer", err)
+	}
+	wantNotes := []string{
+		"the API did not answer in time on try 1 of 3; retrying in 500ms",
+		"the API did not answer in time on try 2 of 3; retrying in 1s",
+	}
+	if requestsOf(s) != 3 || !slices.Equal(clock.slept(), []time.Duration{500 * time.Millisecond, time.Second}) || !slices.Equal(notes, wantNotes) {
+		t.Errorf("%d requests, waits %v, notes %q; want 3, [500ms 1s], %q", requestsOf(s), clock.slept(), notes, wantNotes)
+	}
+}
+
+// A plain http server addressed as https: net/http reports it as a scheme
+// mismatch, a failure of the address that another try cannot fix.
+func TestSend_PlainHTTPServerOnAnHTTPSURLIsNotTriedAgain(t *testing.T) {
+	server := httptest.NewServer(http.NotFoundHandler())
+	t.Cleanup(server.Close)
+	clock := &testClock{now: time.Now()}
+	c := clientAt(t, "https://"+strings.TrimPrefix(server.URL, "http://"), Options{Clock: clock})
+	n := countDials(c)
+
+	_, err := c.GetScan(context.Background(), 7, 1)
+
+	if err == nil || !strings.Contains(err.Error(), "server gave HTTP response to HTTPS client") {
+		t.Errorf("error %v, want the scheme mismatch", err)
+	}
+	if n.Load() != 1 || len(clock.slept()) != 0 {
+		t.Errorf("%d connections and waits %v, want 1 and none", n.Load(), clock.slept())
 	}
 }
 
@@ -745,7 +880,7 @@ func TestTransportNote(t *testing.T) {
 		{"a name that does not exist", wrap(&net.OpError{Op: "dial", Net: "tcp", Err: &net.DNSError{Err: "no such host", Name: "x.example.com", IsNotFound: true}}), ""},
 		{"a name lookup that fails without timing out", wrap(&net.DNSError{Err: "server misbehaving", Name: "x.example.com"}), ""},
 		{"a remote TLS alert", wrap(&net.OpError{Op: "remote error", Err: errors.New("tls: bad certificate")}), ""},
-		{"http answered to an https request", wrap(errors.New("http: server gave HTTP response to HTTPS client")), ""},
+		{"http answered to an https request", wrap(http.ErrSchemeMismatch), ""},
 		{"an unknown error", wrap(errors.New("some other failure")), ""},
 		{"a malformed answer", wrap(errors.New("malformed HTTP response")), ""},
 		{"a cancelled request", wrap(context.Canceled), ""},
