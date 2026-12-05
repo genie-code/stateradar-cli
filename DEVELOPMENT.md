@@ -48,7 +48,8 @@ The release workflow, `.github/workflows/release.yml`, runs only for release
 tags, so no CI check runs its steps. What checks it instead: `make actionlint`
 lints it, refuses a `${{ }}` expression in a run script of the workflows
 under `.github/workflows` (`scripts/check-workflow-expressions.sh`, which
-reads plain YAML only; its header lists the forms it does not read), and
+reads the YAML as text; its header lists forms known not to be read, not a
+complete list), and
 compares the release workflow, as yq parses it, with a reviewed table
 (`scripts/check-release-workflow.sh`); the text after the `@` of an action
 reference is not compared, so a bump to a newer version tag passes, and so
@@ -214,8 +215,9 @@ Tags are not moved or deleted to repair a release; a fix is a new version.
   alone, which downloads the files `build` uploaded as a workflow artifact;
   the upload step keeps that artifact for 7 days (`retention-days: 7`), so
   after that re-run all jobs instead, which builds the files again from the
-  tagged commit. Whether a re-run of all jobs inside those 7 days can upload
-  an artifact of the same name again was not tried. GitHub allows a re-run
+  tagged commit. Neither way of re-running all jobs was tried, and whether a
+  re-run of all jobs inside those 7 days can upload an artifact of the same
+  name again is not known. GitHub allows a re-run
   up to 30 days after the first run. If `publish` left a draft release,
   delete the draft first: `publish` refuses to publish while the tag has a
   release.
