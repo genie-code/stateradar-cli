@@ -270,29 +270,33 @@ that guard, and neither was tried on a runner:
 - **Problem matchers.** The runner applies every problem matcher a job
   registered to each line a step prints that it does not run as a workflow
   command, and reports a match as an annotation. `actions/setup-go`
-  registers one by default (owner `go`). In a job where one is registered,
+  registers one on every run (owner `go`). In a job where one is registered,
   assume that any string from the server or from the state, in the report
   or in the progress and error lines on standard error, can be printed in a
   line that matches. The runner then creates an annotation with a message
   the server chose, whether or not the file the line names exists, and
-  attaches it to that file, line and column when the file exists in a
-  checkout of the repository. To decide that, it takes the file name from
-  the line and performs filesystem lookups on a path the server chose. On a
-  Windows runner that path can be a network path, which makes the runner
-  contact a host the server named and may send it the runner account's
-  authentication. None of this was tried on a runner. An annotation does not
-  change the step's result and is not code execution. The runner counts only
-  a limited number of annotations, but can write every matched line to the
-  log as an error. The guard cannot cover matcher patterns, and the CLI does
-  not remove matchers: a matcher stays registered for the rest of the job,
-  so removing `go` would also drop the job's own Go annotations in later
-  steps. The reliable mitigation is to run the scan in a job that registers
-  no problem matchers, since a matcher registered by any step of a job,
-  including an action's `pre` step, can apply to it. Where that is not
-  possible, the workflow can run `::remove-matcher owner=go::` (and the
-  same for every other owner it registers) after the last step that
-  registers the matcher and before the scan, at the cost described above.
-  Read annotations as hints, not as findings.
+  attaches it to that file, and to the line and column the line carries,
+  when the file exists in a checkout of the repository. To decide that, it
+  takes the file name from the line and performs filesystem lookups on a
+  path the server chose, one line at a time and waiting for each answer.
+  On a Windows runner that path can be a network path, which makes the
+  runner contact a host the server named and wait for it, which can delay
+  the step after the CLI has exited (`--timeout` does not bound that, only
+  the job's `timeout-minutes` does), and may send that host the runner
+  account's authentication. None of this was tried on a runner. An
+  annotation itself does not change the step's result and is not code
+  execution. The runner counts only a limited number of annotations, but
+  can write every matched line to the log as an error. The guard cannot
+  cover matcher patterns, and the CLI does not remove matchers: a matcher
+  stays registered for the rest of the job, so removing `go` would also drop
+  the job's own Go annotations in later steps. The reliable mitigation is to
+  run the scan in a job with no problem matcher registered when the scan
+  runs, since a matcher registered by any earlier step of a job, including
+  an action's `pre` step, can apply to it. Where that is not possible, the
+  workflow can run `::remove-matcher owner=go::` (and the same for every
+  other owner it registers) after the last step that registers the matcher
+  and before the scan, at the cost described above. Read annotations as
+  hints, not as findings.
 - **What a script or action copies.** The guard covers what the binary
   writes. A step that copies the CLI's output or a server value into
   `GITHUB_OUTPUT`, `GITHUB_ENV`, `GITHUB_PATH`, `GITHUB_STEP_SUMMARY` or its
