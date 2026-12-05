@@ -19,13 +19,14 @@
 # The cases pin the rules they name. They are samples of input, not a proof
 # for every possible line.
 #
-# Requires: bash 4.4+, make and awk.
+# Requires: bash 4.4+, make, awk, sed, head, cp and mktemp.
 set -euo pipefail
 
 if ((BASH_VERSINFO[0] < 4 || (BASH_VERSINFO[0] == 4 && BASH_VERSINFO[1] < 4))); then
   printf 'test-tool-images: bash 4.4 or later is required, this is %s\n' "${BASH_VERSION}" >&2
   exit 1
 fi
+shopt -s inherit_errexit
 export LC_ALL=C
 
 # The stages in the order the Makefile reads them, with the line each gets
@@ -78,10 +79,13 @@ write_dockerfile() {
   fi
 }
 
-# probe runs make on the scratch copy and prints the five images on one line.
+# probe runs make on the scratch copy and prints the five images on one
+# line. Make's own flags are dropped, as scripts/ci-local.sh does, so a run
+# of make with -w or --trace does not change what is printed.
 probe() {
   PROBE_RC=0
-  PROBE_OUT="$(make -s -C "${WORK_DIR}" -f Makefile -f probe.mk probe 2>&1)" || PROBE_RC=$?
+  PROBE_OUT="$(env -u MAKEFLAGS -u GNUMAKEFLAGS -u MAKEFILES -u MAKELEVEL -u .SHELLFLAGS \
+    make -s -C "${WORK_DIR}" -f Makefile -f probe.mk probe 2>&1)" || PROBE_RC=$?
 }
 
 pass() {
@@ -126,12 +130,18 @@ main() {
   WORK_DIR="$(mktemp -d)"
   trap cleanup EXIT
   cp Makefile "${WORK_DIR}/Makefile"
+  # $(info) prints the values without a shell, so a fixture that a weakened
+  # rule lets through can never run as a command in this test.
   # shellcheck disable=SC2016 # reason: the $(...) are make variables for the probe, not shell
-  printf 'probe:\n\t@echo "$(GOLANGCI_LINT_IMAGE) $(ACTIONLINT_IMAGE) $(YQ_IMAGE) $(SHELLCHECK_IMAGE) $(GORELEASER_IMAGE)"\n' >"${WORK_DIR}/probe.mk"
+  printf '%s\n' '$(info $(GOLANGCI_LINT_IMAGE) $(ACTIONLINT_IMAGE) $(YQ_IMAGE) $(SHELLCHECK_IMAGE) $(GORELEASER_IMAGE))' 'probe: ;' >"${WORK_DIR}/probe.mk"
 
   accept "one valid line" "mikefarah/yq:4.54.3" "FROM mikefarah/yq:4.54.3 AS yq"
   accept "a tag with a v" "mikefarah/yq:v4.54.3" "FROM mikefarah/yq:v4.54.3 AS yq"
   accept "a registry in the name" "ghcr.io/org/yq:1.2.3" "FROM ghcr.io/org/yq:1.2.3 AS yq"
+  accept "a one character tag" "mikefarah/yq:4" "FROM mikefarah/yq:4 AS yq"
+  accept "a tag with a v and one digit" "mikefarah/yq:v4" "FROM mikefarah/yq:v4 AS yq"
+  accept "a tag with letters and dashes after the digit" "mikefarah/yq:4.54.3-rc.1_Alpine" "FROM mikefarah/yq:4.54.3-rc.1_Alpine AS yq"
+  accept "tabs between the fields" "mikefarah/yq:4.54.3" $'FROM\tmikefarah/yq:4.54.3\tAS\tyq'
   accept "a comment and a blank line around it" "mikefarah/yq:4.54.3" \
     "# FROM evil/yq:9 AS yq" "" "FROM mikefarah/yq:4.54.3 AS yq" ""
 
@@ -141,10 +151,27 @@ main() {
   refuse "a valid line and a platform line" "FROM mikefarah/yq:4.54.3 AS yq" "FROM --platform=linux/amd64 mikefarah/yq:4.54.3 AS yq"
   refuse "a valid line and one with a semicolon" "FROM mikefarah/yq:4.54.3 AS yq" "FROM mikefarah/yq:4.54.4;id AS yq"
   refuse "only a semicolon in the tag" "FROM mikefarah/yq:4.54.3;id AS yq"
-  # shellcheck disable=SC2016 # reason: the line holds shell syntax that must stay literal
-  refuse "a command substitution in the tag" 'FROM mikefarah/yq:$(id) AS yq'
-  # shellcheck disable=SC2016 # reason: the line holds shell syntax that must stay literal
-  refuse "a backtick in the tag" 'FROM mikefarah/yq:`id` AS yq'
+  # The metacharacters below sit after a valid first character, so each case
+  # pins the character class of the tag or of the name, not the first-character
+  # rule.
+  # shellcheck disable=SC2016 # reason: the lines hold shell syntax that must stay literal
+  {
+    refuse "a command substitution after a valid tag start" 'FROM mikefarah/yq:4.54.3$(id) AS yq'
+    refuse "a backtick after a valid tag start" 'FROM mikefarah/yq:4.54.3`id` AS yq'
+    refuse "a pipe after a valid tag start" 'FROM mikefarah/yq:4.54.3|id AS yq'
+    refuse "an ampersand after a valid tag start" 'FROM mikefarah/yq:4.54.3&id AS yq'
+    refuse "a redirect after a valid tag start" 'FROM mikefarah/yq:4.54.3>x AS yq'
+    refuse "a glob after a valid tag start" 'FROM mikefarah/yq:4.54.3* AS yq'
+    refuse "a question mark after a valid tag start" 'FROM mikefarah/yq:4.54.3? AS yq'
+    refuse "an at sign in the tag" 'FROM mikefarah/yq:4.54.3@x AS yq'
+    refuse "a second colon in the tag" 'FROM mikefarah/yq:4.54.3:x AS yq'
+    refuse "a command substitution in the name" 'FROM mikefarah/y$(id)q:4.54.3 AS yq'
+    refuse "a semicolon in the name" 'FROM mikefarah/y;q:4.54.3 AS yq'
+    refuse "a backtick in the name" 'FROM mikefarah/y`id`q:4.54.3 AS yq'
+    refuse "a plus sign in the name" 'FROM mikefarah/y+q:4.54.3 AS yq'
+    refuse "an upper case letter after the first character of the name" 'FROM mikefarah/Yq:4.54.3 AS yq'
+    refuse "a colon in the name before the tag" 'FROM mike:farah/yq:4.54.3 AS yq'
+  }
   refuse "no tag" "FROM mikefarah/yq AS yq"
   refuse "the tag latest" "FROM mikefarah/yq:latest AS yq"
   refuse "a tag that is an option" "FROM mikefarah/yq:--privileged AS yq"
@@ -152,6 +179,8 @@ main() {
   refuse "an upper case name" "FROM Mikefarah/yq:4.54.3 AS yq"
   refuse "a digest instead of a tag" "FROM mikefarah/yq@sha256:${SHA} AS yq"
   refuse "a platform flag" "FROM --platform=linux/amd64 mikefarah/yq:4.54.3 AS yq"
+  refuse "a tag that is only v" "FROM mikefarah/yq:v AS yq"
+  refuse "a tag that starts with a dot" "FROM mikefarah/yq:.4 AS yq"
   refuse "AS in lower case" "FROM mikefarah/yq:4.54.3 as yq"
   refuse "FROM in lower case" "from mikefarah/yq:4.54.3 AS yq"
   refuse "an indented line" "  FROM mikefarah/yq:4.54.3 AS yq"

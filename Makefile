@@ -5,8 +5,10 @@
 # name: exactly one line must start with FROM and end with AS and that name,
 # and it must read FROM repository:tag AS name, with a tag that starts with a
 # digit or a v and a digit, because the value ends up in docker run command
-# lines. Any other line for the stage, valid or not, and a missing stage stop
-# make, and so does a missing or unreadable file, for every target.
+# lines. Any other line that starts with FROM and ends with AS and the name,
+# valid or not, and a missing stage stop make, and so does a missing or
+# unreadable file, for every target. A line in another case, an indented one
+# or one that ends otherwise is not read.
 # scripts/test-tool-images.sh runs these rules, as part of make release-check.
 tool_image = $(or $(shell awk '/^FROM[ \t]/ && $$(NF-1) == "AS" && $$NF == "$(1)" { n++; if (NF == 4 && $$2 ~ "^[a-z0-9][a-z0-9._/-]*:v?[0-9][A-Za-z0-9._-]*$$") v = $$2 } END { if (n == 1) print v }' tools/Dockerfile),$(error tools/Dockerfile has no valid FROM line for the stage $(1)))
 

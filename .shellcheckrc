@@ -1,8 +1,9 @@
 # Every optional check of the pinned shellcheck (SHELLCHECK_IMAGE in the
 # Makefile, from tools/Dockerfile), listed by name rather than enable=all so
 # that upgrading shellcheck never adopts a new check unreviewed. A line that
-# deliberately does not follow one carries a disable directive with a "reason:" comment, never a file-wide
-# disable. The standard these enforce is in DEVELOPMENT.md, "Shell scripts".
+# deliberately does not follow one carries a disable directive with a
+# "reason:" comment, never a file-wide disable. The standard these enforce is
+# in DEVELOPMENT.md, "Shell scripts".
 enable=add-default-case
 enable=avoid-negated-conditions
 enable=avoid-nullary-conditions

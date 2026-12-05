@@ -24,7 +24,9 @@ updates:
         patterns: [ "*" ]
 
   # The tool images the Makefile runs, pinned in tools/Dockerfile because
-  # Dependabot cannot read a Makefile.
+  # Dependabot cannot read a Makefile. Only this entry has a cooldown: these
+  # images run the checks and, for goreleaser, the release build, so a new
+  # tag waits a week.
   - package-ecosystem: "docker"
     directory: "/tools"
     schedule:
