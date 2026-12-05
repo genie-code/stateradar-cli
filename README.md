@@ -264,6 +264,61 @@ behaves the same in every environment, whether `GITHUB_ACTIONS` is set or
 not. It was tested against a model of the runner's parsing, not on a
 runner, and the log commands of other CI systems are not covered.
 
+Two more ways for server text to affect a GitHub Actions job are outside
+that guard, and neither was tried on a runner:
+
+- **Problem matchers.** The runner applies every problem matcher a job
+  registered to each line a step prints that it does not run as a workflow
+  command, and reports a match as an annotation. `actions/setup-go`
+  registers one on every run (owner `go`); other setup actions register
+  their own, and a matcher can accept far more than the `go` one does. In a
+  job where one is registered, assume that any string from the server or
+  from the state, in the report or in the progress and error lines on
+  standard error, can be printed in a line that matches.
+  - The runner then creates an annotation with a message the server chose,
+    whether or not the file the line names exists, and attaches it to that
+    file, and to the line and column the line carries, when it decides the
+    file is in a checkout of the repository. To decide that, it takes the
+    file name from the line and performs filesystem operations on a path the
+    server chose, one line at a time and waiting for each answer. Treat
+    those as actions the server can take on the runner, not only as an
+    annotation. For example, on a Windows runner the path can be a network
+    path, so the runner can contact a host the server named, may send it the
+    runner account's authentication, may read files from it, and can be held
+    until the job's `timeout-minutes` cancels the job as cancelled (the
+    CLI's `--timeout` does not bound this, because it runs after the CLI has
+    exited). That list comes from the runner's source, is not complete, and
+    none of it was tried on a runner.
+  - An annotation itself does not change the step's result and is not code
+    execution. The runner counts only a limited number of annotations, but
+    can write every matched line to the log, as an error unless the matcher
+    sets another severity.
+  - The guard cannot cover matcher patterns, and the CLI does not remove
+    matchers: a matcher stays registered for the rest of the job, so
+    removing `go` would also drop the job's own Go annotations in later
+    steps.
+  - The reliable mitigation is to run the scan in a job with no problem
+    matcher registered while the scan runs: a matcher registered by an
+    earlier step of the job, including an action's `pre` step, by the same
+    step, or by a step running at the same time, can apply to it. Where that
+    is not possible, the workflow can run `::remove-matcher owner=go::` (and
+    the same for every other owner it registers) after the last step that
+    registers the matcher and before the scan, at the cost described above.
+  - Read annotations as hints, not as findings.
+- **What a script or action copies.** The guard covers what the binary
+  writes. A step that copies the CLI's output or a server value into
+  `GITHUB_OUTPUT`, `GITHUB_ENV`, `GITHUB_PATH`, `GITHUB_STEP_SUMMARY` or its
+  own log lines must treat every such string as untrusted, since the guard
+  does not cover it once it is decoded or copied: never as a variable name,
+  a `PATH` entry or part of a file path. It must also follow GitHub's
+  guidance, which is not complete on this, on script injection
+  ([secure use reference](https://docs.github.com/en/actions/reference/security/secure-use))
+  and on environment files and multiline values
+  ([workflow commands reference](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-commands)).
+  Text output is for people and its values are not faithful copies (for
+  example, a line-leading `::` is printed `\x3a:`); `--format json` is the
+  machine interface.
+
 The state may hold secrets. StateRadar redacts drift values that are not on
 its disclosure list, and the CLI prints only what the API returns. Note that
 a 400 for a state the API cannot parse can quote part of the state, for
@@ -287,6 +342,11 @@ command line. Run the scan after the job has credentials for the state
 backend, piping `terraform state pull` (or `tofu state pull`) into the
 CLI. Exit code 2 fails the step on drift; use `continue-on-error` or a
 later step reading `--format json` output if drift should only be reported.
+A step that passes CLI output or server values on, to `GITHUB_OUTPUT` or
+`GITHUB_ENV` for example, has to treat them as untrusted, and in a job with
+a problem matcher registered while the scan runs the output can act on the
+runner; both limits are described under
+[What the CLI sends and keeps](#what-the-cli-sends-and-keeps).
 
 **GitLab CI.** Store the token as a masked, protected CI/CD variable named
 `STATERADAR_API_TOKEN`, so it is present only on protected branches and
