@@ -28,7 +28,7 @@
 #   YQ_IMAGE  the image check-release-workflow.sh parses the workflow with
 #
 # Run by make release-check. Requires: bash 4.4+, git 2.32+, docker (daemon
-# running), jq, tar, zip, sha256sum, mktemp and sort.
+# running), jq, tar, zip, unzip, sha256sum, mktemp and sort.
 set -euo pipefail
 
 if ((BASH_VERSINFO[0] < 4 || (BASH_VERSINFO[0] == 4 && BASH_VERSINFO[1] < 4))); then
@@ -150,15 +150,15 @@ test_release_tag() {
   side_commit="$(git_in "${repo}" rev-parse side)"
 
   expect_ok "annotated tag on main" "${repo}" tag_run "${repo}" v0.1.0
-  expect_output "annotated tag on main" $'tag=v0.1.0\nversion=0.1.0\nprerelease=false'
+  expect_output "annotated tag on main" $'tag=v0.1.0\nversion=0.1.0'
   expect_ok "lightweight pre-release tag on main" "${repo}" tag_run "${repo}" v0.1.1-rc.1
-  expect_output "lightweight pre-release tag on main" $'tag=v0.1.1-rc.1\nversion=0.1.1-rc.1\nprerelease=true'
+  expect_output "lightweight pre-release tag on main" $'tag=v0.1.1-rc.1\nversion=0.1.1-rc.1'
   git_in "${repo}" tag v0.1.1-alpha.1 main
   expect_ok "alpha pre-release tag on main" "${repo}" tag_run "${repo}" v0.1.1-alpha.1
-  expect_output "alpha pre-release tag on main" $'tag=v0.1.1-alpha.1\nversion=0.1.1-alpha.1\nprerelease=true'
+  expect_output "alpha pre-release tag on main" $'tag=v0.1.1-alpha.1\nversion=0.1.1-alpha.1'
   git_in "${repo}" tag -a v0.1.1-beta.1 -m v0.1.1-beta.1 main
   expect_ok "beta pre-release tag on main" "${repo}" tag_run "${repo}" v0.1.1-beta.1
-  expect_output "beta pre-release tag on main" $'tag=v0.1.1-beta.1\nversion=0.1.1-beta.1\nprerelease=true'
+  expect_output "beta pre-release tag on main" $'tag=v0.1.1-beta.1\nversion=0.1.1-beta.1'
 
   # The workflow reads the outputs from the file GITHUB_OUTPUT names, which
   # earlier steps may have written to, so they are appended and not printed.
@@ -170,7 +170,7 @@ test_release_tag() {
     printf x
   )"
   content="${content%x}"
-  if [[ "${content}" != $'earlier=kept\ntag=v0.1.0\nversion=0.1.0\nprerelease=false\n' ]]; then
+  if [[ "${content}" != $'earlier=kept\ntag=v0.1.0\nversion=0.1.0\n' ]]; then
     fail "outputs to GITHUB_OUTPUT: the file holds ${content@Q}"
   fi
   if [[ "${RUN_OUTPUT}" == *"tag="* ]]; then
@@ -296,12 +296,45 @@ test_check_dist() {
   dir="$(dist_case malformed)"
   printf '%s stateradar_1.2.3_linux_amd64.tar.gz\n' "${version}" >>"${dir}/${sums}"
   expect_refused "a malformed checksums line" "not a sha256 and an archive name" "${WORK_DIR}" "${check}" "${dir}" "${version}"
+
+  # The linux_amd64 line rewritten in one way each. sha256sum accepts the
+  # uppercase hash and the single space, and with --strict refuses the
+  # others, so these cases show the line check refusing each by itself.
+  line="$(grep linux_amd64 "${WORK_DIR}/dist-ok/${sums}")"
+  local hash="${line%% *}" archive="stateradar_1.2.3_linux_amd64.tar.gz" variant label
+  local -a variants=(
+    "text before the hash|x${hash}  ${archive}"
+    "a short hash|${hash:0:63}  ${archive}"
+    "text after the name|${hash}  ${archive} more"
+    "an uppercase hash|${hash^^}  ${archive}"
+    "one space before the name|${hash} ${archive}"
+    "another file name|${hash}  README.md"
+  )
+  for variant in "${variants[@]}"; do
+    label="${variant%%|*}"
+    dir="$(dist_case "line-${label// /-}")"
+    grep -v linux_amd64 "${WORK_DIR}/dist-ok/${sums}" >"${dir}/${sums}"
+    printf '%s\n' "${variant#*|}" >>"${dir}/${sums}"
+    expect_refused "a checksums line with ${label}" "not a sha256 and an archive name" "${WORK_DIR}" "${check}" "${dir}" "${version}"
+  done
+
+  # bash's read drops a NUL byte, so the line check sees the whole hash, while
+  # sha256sum stops the hash at the NUL and, without --strict, skips the line
+  # as malformed and passes the file. The archive differs too, so only
+  # --strict stands between it and a pass.
+  dir="$(dist_case line-nul)"
+  grep -v linux_amd64 "${WORK_DIR}/dist-ok/${sums}" >"${dir}/${sums}"
+  printf '%s\0%s  %s\n' "${hash:0:32}" "${hash:32}" "${archive}" >>"${dir}/${sums}"
+  printf 'changed\n' >>"${dir}/${archive}"
+  expect_refused "a checksums line with a NUL byte in the hash" "an archive does not match" "${WORK_DIR}" "${check}" "${dir}" "${version}"
 }
 
 # --- publish-release.sh -----------------------------------------------------
 
 # A stand-in for gh: it answers the calls publish-release.sh makes from FAKE_*
-# variables and appends each call, with its arguments, to FAKE_LOG.
+# variables and appends each call, with its arguments, to FAKE_LOG. Tag
+# objects are named tN; tN points at t(N+1) while N is below FAKE_CHAIN, and
+# then at the commit FAKE_TAG_TARGET.
 write_fake_gh() {
   local bin="${1}"
   mkdir -p "${bin}"
@@ -310,8 +343,25 @@ write_fake_gh() {
 set -euo pipefail
 printf 'gh %s\n' "$*" >>"${FAKE_LOG}"
 case "${1} ${2}" in
-  "api repos/o/r/git/ref/tags/"*) printf '%s\n' "${FAKE_REF_OBJECT}" ;;
-  "api repos/o/r/git/tags/"*) printf 'commit %s\n' "${FAKE_TAG_TARGET}" ;;
+  "api repos/o/r/git/ref/tags/"*)
+    if [[ -n "${FAKE_REF_ERROR}" ]]; then
+      printf '%s\n' "${FAKE_REF_ERROR}" >&2
+      exit 1
+    fi
+    printf '%s\n' "${FAKE_REF_OBJECT}"
+    ;;
+  "api repos/o/r/git/tags/"*)
+    if [[ -n "${FAKE_TAG_OBJECT_ERROR}" ]]; then
+      printf '%s\n' "${FAKE_TAG_OBJECT_ERROR}" >&2
+      exit 1
+    fi
+    level="${2##*/t}"
+    if ((level < FAKE_CHAIN)); then
+      printf 'tag t%s\n' "$((level + 1))"
+    else
+      printf 'commit %s\n' "${FAKE_TAG_TARGET}"
+    fi
+    ;;
   "release create") ;;
   "release edit") ;;
   "release view")
@@ -327,13 +377,31 @@ case "${1} ${2}" in
       printf 'release not found\n' >&2
       exit 1
     fi
+    listing=()
     for file in "${FAKE_DIR}"/stateradar_*; do
       sum="$(sha256sum "${file}")"
       if [[ "${file}" == *linux_amd64* && -n "${FAKE_TAMPER}" ]]; then
         sum="0000${sum:4}"
       fi
-      printf '%s sha256:%s\n' "${file##*/}" "${sum%% *}"
+      listing+=("${file##*/} sha256:${sum%% *}")
     done
+    case "${FAKE_ASSETS}" in
+      sorted) printf '%s\n' "${listing[@]}" ;;
+      # GitHub's order is not the glob's: the script must sort.
+      reversed) for ((i = ${#listing[@]} - 1; i >= 0; i--)); do printf '%s\n' "${listing[i]}"; done ;;
+      # The digests of two assets exchanged, the names kept.
+      swapped)
+        first="${listing[1]#* }"
+        listing[1]="${listing[1]%% *} ${listing[2]#* }"
+        listing[2]="${listing[2]%% *} ${first}"
+        printf '%s\n' "${listing[@]}"
+        ;;
+      error)
+        printf 'HTTP 502: Bad Gateway\n' >&2
+        exit 1
+        ;;
+      *) exit 8 ;;
+    esac
     ;;
   *)
     printf 'unexpected gh call: %s\n' "$*" >&2
@@ -344,14 +412,18 @@ FAKE
   chmod +x "${bin}/gh"
 }
 
-# publish_run NAME REF_OBJECT TAG_TARGET PRERELEASE [EXISTING] [TAMPER]
-# PUBLISH_TAG, PUBLISH_DIR and PUBLISH_VIEW_ERROR, set for one call, change the
-# tag, the directory of the files and the error the release lookup gives.
+# publish_run NAME REF_OBJECT TAG_TARGET [EXISTING] [TAMPER]
+# PUBLISH_TAG, PUBLISH_DIR, PUBLISH_CHAIN, PUBLISH_ASSETS, PUBLISH_VIEW_ERROR,
+# PUBLISH_REF_ERROR and PUBLISH_TAG_OBJECT_ERROR, set for one call, change the
+# tag, the directory of the files, the depth of the tag chain, the order of
+# the assets gh lists, and the errors gh gives.
 publish_run() {
   local name="${1}" dir="${PUBLISH_DIR:-${WORK_DIR}/dist-ok}"
   env PATH="${WORK_DIR}/bin:${PATH}" FAKE_LOG="${WORK_DIR}/gh-${name}.log" FAKE_DIR="${dir}" \
-    FAKE_REF_OBJECT="${2}" FAKE_TAG_TARGET="${3}" FAKE_EXISTING="${5:-}" FAKE_TAMPER="${6:-}" \
-    FAKE_VIEW_ERROR="${PUBLISH_VIEW_ERROR:-}" RELEASE_TAG="${PUBLISH_TAG:-v1.2.3-rc.1}" RELEASE_PRERELEASE="${4}" \
+    FAKE_REF_OBJECT="${2}" FAKE_TAG_TARGET="${3}" FAKE_EXISTING="${4:-}" FAKE_TAMPER="${5:-}" \
+    FAKE_CHAIN="${PUBLISH_CHAIN:-1}" FAKE_ASSETS="${PUBLISH_ASSETS:-sorted}" \
+    FAKE_VIEW_ERROR="${PUBLISH_VIEW_ERROR:-}" FAKE_REF_ERROR="${PUBLISH_REF_ERROR:-}" \
+    FAKE_TAG_OBJECT_ERROR="${PUBLISH_TAG_OBJECT_ERROR:-}" RELEASE_TAG="${PUBLISH_TAG:-v1.2.3-rc.1}" \
     GITHUB_REPOSITORY=o/r GITHUB_SHA=builtsha GH_TOKEN=unused \
     "${SCRIPTS_DIR}/publish-release.sh" "${dir}"
 }
@@ -380,15 +452,16 @@ expect_no_create() {
   fi
 }
 
-# expect_create CASE NAME FLAGS: the run created the draft with exactly these
-# arguments, FLAGS being what follows the notes.
+# expect_create CASE NAME TAG FLAGS: the run created the draft of TAG with
+# exactly these arguments, FLAGS being what follows the notes, and then
+# published it.
 expect_create() {
-  local case_name="${1}" name="${2}" flags="${3}" line want got="" calls
+  local case_name="${1}" name="${2}" tag="${3}" flags="${4}" line want got="" calls
   local -a files
   files=("${WORK_DIR}/dist-ok"/stateradar_*)
-  want="gh release create v1.2.3-rc.1 ${files[*]} --repo o/r --verify-tag --draft --title v1.2.3-rc.1"
-  want+=" --notes stateradar v1.2.3-rc.1, built from builtsha. How to install it and verify the files"
-  want+=" (sha256sum and gh attestation verify): https://github.com/o/r/blob/v1.2.3-rc.1/README.md#install${flags}"
+  want="gh release create ${tag} ${files[*]} --repo o/r --verify-tag --draft --title ${tag}"
+  want+=" --notes stateradar ${tag}, built from builtsha. How to install it and verify the files"
+  want+=" (sha256sum and gh attestation verify): https://github.com/o/r/blob/${tag}/README.md#install${flags}"
   calls="$(gh_log "${name}")"
   while IFS= read -r line; do
     if [[ "${line}" == "gh release create "* ]]; then
@@ -398,55 +471,94 @@ expect_create() {
   if [[ "${got}" != "${want}" ]]; then
     fail "${case_name}: created the release with '${got}', expected '${want}'"
   fi
+  if [[ "${calls}" != *"gh release edit ${tag} --repo o/r --draft=false"* ]]; then
+    fail "${case_name}: did not publish the draft: ${calls}"
+  fi
 }
 
 test_publish() {
-  local calls dir
+  local calls dir name
+  local prerelease=" --prerelease --latest=false"
   write_fake_gh "${WORK_DIR}/bin"
 
-  expect_ok "publish, annotated tag, pre-release" "${WORK_DIR}" publish_run annotated "tag t1" builtsha true
+  expect_ok "publish, annotated tag, pre-release" "${WORK_DIR}" publish_run annotated "tag t1" builtsha
   calls="$(gh_log annotated)"
   if [[ "${calls}" != *"--draft"*"--prerelease --latest=false"* || "${calls}" != *"release edit v1.2.3-rc.1 --repo o/r --draft=false"* ]]; then
     fail "publish, annotated tag, pre-release: expected a draft pre-release, then publishing: ${calls}"
   fi
-  expect_create "publish, annotated tag, pre-release" annotated " --prerelease --latest=false"
-  expect_ok "publish, lightweight tag, release" "${WORK_DIR}" publish_run lightweight "commit builtsha" unused false
+  expect_create "publish, annotated tag, pre-release" annotated v1.2.3-rc.1 "${prerelease}"
+  PUBLISH_TAG=v1.2.3 expect_ok "publish, lightweight tag, release" "${WORK_DIR}" publish_run lightweight "commit builtsha" unused
   calls="$(gh_log lightweight)"
   if [[ "${calls}" == *"--prerelease"* || "${calls}" != *"release edit"* ]]; then
     fail "publish, lightweight tag, release: expected a published release that is no pre-release: ${calls}"
   fi
-  expect_create "publish, lightweight tag, release" lightweight ""
+  expect_create "publish, lightweight tag, release" lightweight v1.2.3 ""
+  # The pre-release flags come from the tag alone.
+  PUBLISH_TAG=v1.2.3-alpha.1 expect_ok "publish, alpha pre-release" "${WORK_DIR}" publish_run alpha "commit builtsha" unused
+  expect_create "publish, alpha pre-release" alpha v1.2.3-alpha.1 "${prerelease}"
+  PUBLISH_TAG=v1.2.3-beta.1 expect_ok "publish, beta pre-release" "${WORK_DIR}" publish_run beta "commit builtsha" unused
+  expect_create "publish, beta pre-release" beta v1.2.3-beta.1 "${prerelease}"
+  RELEASE_PRERELEASE=false expect_ok "publish, a RELEASE_PRERELEASE in the environment is ignored" "${WORK_DIR}" \
+    publish_run stale-env "commit builtsha" unused
+  expect_create "publish, a RELEASE_PRERELEASE in the environment is ignored" stale-env v1.2.3-rc.1 "${prerelease}"
+  # GitHub lists the assets in an order of its own.
+  PUBLISH_ASSETS=reversed expect_ok "publish, assets listed in another order" "${WORK_DIR}" publish_run reversed "commit builtsha" unused
+  expect_create "publish, assets listed in another order" reversed v1.2.3-rc.1 "${prerelease}"
+  # A commit reached through four tag objects is accepted, through five not.
+  PUBLISH_CHAIN=4 expect_ok "publish, tag nested four levels" "${WORK_DIR}" publish_run nested-4 "tag t1" builtsha
+  expect_create "publish, tag nested four levels" nested-4 v1.2.3-rc.1 "${prerelease}"
+  PUBLISH_CHAIN=5 expect_refused "publish, tag nested five levels" "is nested more than 4 levels deep" \
+    "${WORK_DIR}" publish_run nested-5 "tag t1" builtsha
+  expect_no_create nested-5
 
-  PUBLISH_TAG='v1.2.3;x' expect_refused "publish, tag that is not a release version" "is not a release version" \
-    "${WORK_DIR}" publish_run bad-tag "commit builtsha" unused false
-  calls="$(gh_log bad-tag)"
-  if [[ -n "${calls}" ]]; then
-    fail "publish, tag that is not a release version: called gh: ${calls}"
-  fi
+  for name in 'v1.2.3;x' xv1.2.3 'refs/tags/v1.2.3' v1.2.3-rc.1x v01.2.3 v1.2.3-pre.1 v1.2.3-rc.0 v1 V1.2.3; do
+    PUBLISH_TAG="${name}" expect_refused "publish, tag ${name}" "is not a release version" \
+      "${WORK_DIR}" publish_run bad-tag "commit builtsha" unused
+    calls="$(gh_log bad-tag)"
+    if [[ -n "${calls}" ]]; then
+      fail "publish, tag ${name}: called gh: ${calls}"
+    fi
+  done
   dir="$(dist_case six-files)"
   rm "${dir}/stateradar_1.2.3_darwin_arm64.tar.gz"
   PUBLISH_DIR="${dir}" expect_refused "publish, six files" "found 6 files" \
-    "${WORK_DIR}" publish_run six-files "commit builtsha" unused false
+    "${WORK_DIR}" publish_run six-files "commit builtsha" unused
   expect_no_create six-files
   dir="$(dist_case eight-files)"
   printf 'extra\n' >"${dir}/stateradar_1.2.3_extra.txt"
   PUBLISH_DIR="${dir}" expect_refused "publish, eight files" "found 8 files" \
-    "${WORK_DIR}" publish_run eight-files "commit builtsha" unused false
+    "${WORK_DIR}" publish_run eight-files "commit builtsha" unused
   expect_no_create eight-files
   PUBLISH_VIEW_ERROR='HTTP 502: Bad Gateway' expect_refused "publish, release lookup fails" "could not tell whether release" \
-    "${WORK_DIR}" publish_run lookup-fails "commit builtsha" unused false
+    "${WORK_DIR}" publish_run lookup-fails "commit builtsha" unused
   expect_no_create lookup-fails
+  PUBLISH_REF_ERROR='HTTP 502: Bad Gateway' expect_refused "publish, tag lookup fails" "could not read tag v1.2.3-rc.1" \
+    "${WORK_DIR}" publish_run ref-fails "commit builtsha" unused
+  expect_no_create ref-fails
+  PUBLISH_TAG_OBJECT_ERROR='HTTP 502: Bad Gateway' expect_refused "publish, tag object lookup fails" "could not read tag object t1" \
+    "${WORK_DIR}" publish_run tag-object-fails "tag t1" builtsha
+  expect_no_create tag-object-fails
+  expect_refused "publish, tag names a tree" "points at a tree, not a commit" \
+    "${WORK_DIR}" publish_run tree "tree builtsha" unused
+  expect_no_create tree
 
-  expect_refused "publish, lightweight tag moved" "now names othersha" "${WORK_DIR}" publish_run moved "commit othersha" unused false
+  expect_refused "publish, lightweight tag moved" "now names othersha" "${WORK_DIR}" publish_run moved "commit othersha" unused
   expect_no_publish moved
-  expect_refused "publish, annotated tag moved" "now names othersha" "${WORK_DIR}" publish_run moved-annotated "tag t1" othersha false
+  expect_no_create moved
+  expect_refused "publish, annotated tag moved" "now names othersha" "${WORK_DIR}" publish_run moved-annotated "tag t1" othersha
   expect_no_publish moved-annotated
-  expect_refused "publish, release exists" "exists already" "${WORK_DIR}" publish_run existing "commit builtsha" unused false true
+  expect_no_create moved-annotated
+  expect_refused "publish, release exists" "exists already" "${WORK_DIR}" publish_run existing "commit builtsha" unused true
   expect_no_publish existing
-  expect_refused "publish, stored digest differs" "it stays a draft" "${WORK_DIR}" publish_run tampered "commit builtsha" unused false "" yes
+  expect_no_create existing
+  expect_refused "publish, stored digest differs" "it stays a draft" "${WORK_DIR}" publish_run tampered "commit builtsha" unused "" yes
   expect_no_publish tampered
-  expect_refused "publish, prerelease not a boolean" "must be true or false" "${WORK_DIR}" publish_run bad-flag "commit builtsha" unused yes
-  expect_no_publish bad-flag
+  PUBLISH_ASSETS=swapped expect_refused "publish, two stored digests exchanged" "it stays a draft" \
+    "${WORK_DIR}" publish_run swapped "commit builtsha" unused
+  expect_no_publish swapped
+  PUBLISH_ASSETS=error expect_refused "publish, asset listing fails" "could not read the assets of release v1.2.3-rc.1" \
+    "${WORK_DIR}" publish_run assets-fail "commit builtsha" unused
+  expect_no_publish assets-fail
 }
 
 # --- check-workflow-expressions.sh ------------------------------------------
@@ -487,18 +599,34 @@ test_workflow_expressions() {
 
 # --- check-release-workflow.sh ----------------------------------------------
 
-# workflow_case NAME OLD NEW: writes a copy of the release workflow with the
-# text OLD replaced by NEW, and sets WORKFLOW_FILE to its path.
+# workflow_case NAME OLD NEW [OLD NEW]...: writes a copy of the release
+# workflow with each text OLD replaced by its NEW, and sets WORKFLOW_FILE to
+# its path.
 workflow_case() {
-  local name="${1}" old="${2}" new="${3}" source file content
+  local name="${1}" source file content old new
+  shift
   source="${SCRIPTS_DIR}/../.github/workflows/release.yml"
   file="${WORK_DIR}/workflow-${name}.yml"
   WORKFLOW_FILE="${file}"
   content="$(<"${source}")"
-  if [[ "${content}" != *"${old}"* ]]; then
-    fail "workflow case ${name}: the workflow does not hold ${old@Q}"
-  fi
-  printf '%s\n' "${content/"${old}"/"${new}"}" >"${file}"
+  while [[ "$#" -ge 2 ]]; do
+    old="${1}" new="${2}"
+    shift 2
+    if [[ "${content}" != *"${old}"* ]]; then
+      fail "workflow case ${name}: the workflow does not hold ${old@Q}"
+    fi
+    content="${content/"${old}"/"${new}"}"
+  done
+  printf '%s\n' "${content}" >"${file}"
+}
+
+# workflow_refused CASE MESSAGE IMAGE NAME OLD NEW [OLD NEW]...: the check
+# refuses the changed copy with MESSAGE.
+workflow_refused() {
+  local case_name="${1}" message="${2}" image="${3}"
+  shift 3
+  workflow_case "$@"
+  expect_refused "${case_name}" "${message}" "${WORK_DIR}" "${SCRIPTS_DIR}/check-release-workflow.sh" "${WORKFLOW_FILE}" "${image}"
 }
 
 test_release_workflow() {
@@ -513,10 +641,10 @@ test_release_workflow() {
 
   workflow_case token-write $'\npermissions:\n  contents: read\n' $'\npermissions:\n  contents: write\n'
   file="${WORKFLOW_FILE}"
-  expect_refused "workflow token that can write" "the workflow's permissions is" "${WORK_DIR}" "${check}" "${file}" "${image}"
+  expect_refused "workflow token that can write" "the permissions of the workflow is" "${WORK_DIR}" "${check}" "${file}" "${image}"
   workflow_case token-default $'\npermissions:\n  contents: read\n' $'\n'
   file="${WORKFLOW_FILE}"
-  expect_refused "workflow without permissions" "the workflow's permissions is null" "${WORK_DIR}" "${check}" "${file}" "${image}"
+  expect_refused "workflow without permissions" "the permissions of the workflow is null" "${WORK_DIR}" "${check}" "${file}" "${image}"
   workflow_case build-oidc $'      contents: read\n    outputs:' $'      contents: read\n      id-token: write\n    outputs:'
   file="${WORKFLOW_FILE}"
   expect_refused "build with an OIDC token" "the permissions of build is" "${WORK_DIR}" "${check}" "${file}" "${image}"
@@ -568,6 +696,76 @@ test_release_workflow() {
   workflow_case two-documents 'name: Release' $'name: Other\n---\nname: Release'
   file="${WORKFLOW_FILE}"
   expect_refused "two YAML documents" "holds 2 YAML documents" "${WORK_DIR}" "${check}" "${file}" "${image}"
+
+  # if: and continue-on-error on a step of each job and on each job.
+  workflow_refused "a step with if:" "with if: or continue-on-error is" "${image}" step-if \
+    $'        id: tag\n' $'        id: tag\n        if: always()\n'
+  workflow_refused "the file check with if:" "with if: or continue-on-error is" "${image}" check-if \
+    $'      - name: Check the release files\n' $'      - name: Check the release files\n        if: success()\n'
+  workflow_refused "build with continue-on-error" "with if: or continue-on-error is" "${image}" build-continues \
+    $'    name: Build\n' $'    name: Build\n    continue-on-error: true\n'
+  workflow_refused "publish with continue-on-error" "with if: or continue-on-error is" "${image}" publish-continues \
+    $'    name: Publish\n' $'    name: Publish\n    continue-on-error: true\n'
+
+  # Aliases are compared as their values, and merge keys are refused.
+  workflow_case alias-same $'          fetch-depth: 0\n          persist-credentials: false\n' \
+    $'          fetch-depth: 0\n          persist-credentials: &keep false\n' \
+    $'        with:\n          persist-credentials: false\n\n      - name: Download' \
+    $'        with:\n          persist-credentials: *keep\n\n      - name: Download'
+  expect_ok "an alias that repeats the reviewed value" "${WORK_DIR}" "${check}" "${WORKFLOW_FILE}" "${image}"
+  workflow_refused "an alias that brings another value" "persist-credentials of the checkout steps is" "${image}" alias-other \
+    $'          fetch-depth: 0\n' $'          fetch-depth: &deep 0\n' \
+    $'        with:\n          persist-credentials: false\n\n      - name: Download' \
+    $'        with:\n          persist-credentials: *deep\n\n      - name: Download'
+  workflow_refused "a merge key" "the merge keys is" "${image}" merge \
+    $'        env:\n          RELEASE_TAG: ${{ steps.tag.outputs.tag }}\n' \
+    $'        env: &tagenv\n          RELEASE_TAG: ${{ steps.tag.outputs.tag }}\n' \
+    $'        env:\n          GH_TOKEN: ${{ github.token }}\n' \
+    $'        env:\n          <<: *tagenv\n          GH_TOKEN: ${{ github.token }}\n'
+
+  # Keys and values only the rows of whole parts pin.
+  workflow_refused "workflow defaults" "the workflow outside its jobs is" "${image}" defaults \
+    $'  cancel-in-progress: false\n' $'  cancel-in-progress: false\n\ndefaults:\n  run:\n    shell: sh\n'
+  workflow_refused "workflow env" "the workflow outside its jobs is" "${image}" workflow-env \
+    $'  cancel-in-progress: false\n' $'  cancel-in-progress: false\n\nenv:\n  EXTRA: value\n'
+  workflow_refused "build in a container" "the job build without its steps is" "${image}" container \
+    $'    name: Build\n' $'    name: Build\n    container: alpine:3\n'
+  workflow_refused "build env" "the job build without its steps is" "${image}" build-env \
+    $'    name: Build\n' $'    name: Build\n    env:\n      EXTRA: value\n'
+  workflow_refused "build on a self-hosted runner" "the job build without its steps is" "${image}" self-hosted \
+    $'    runs-on: ubuntu-26.04\n    timeout-minutes: 20\n' $'    runs-on: self-hosted\n    timeout-minutes: 20\n'
+  workflow_refused "a build output set to a literal" "the job build without its steps is" "${image}" output-literal \
+    $'      tag: ${{ steps.tag.outputs.tag }}\n' $'      tag: v9.9.9\n'
+  workflow_refused "publish with services" "the job publish without its steps is" "${image}" services \
+    $'    name: Publish\n' $'    name: Publish\n    services:\n      extra:\n        image: alpine:3\n'
+  workflow_refused "publish with another timeout" "the job publish without its steps is" "${image}" timeout \
+    $'    timeout-minutes: 15\n' $'    timeout-minutes: 300\n'
+  workflow_refused "build checkout of another ref" "build step 1 is" "${image}" checkout-ref \
+    $'          fetch-depth: 0\n' $'          fetch-depth: 0\n          ref: main\n'
+  workflow_refused "a step shell" "build step 2 is" "${image}" shell \
+    $'        id: tag\n' $'        id: tag\n        shell: sh {0}\n'
+  workflow_refused "a build env literal" "build step 3 is" "${image}" build-step-env \
+    $'          RELEASE_TAG: ${{ steps.tag.outputs.tag }}\n' $'          RELEASE_TAG: v9.9.9\n'
+  workflow_refused "upload kept longer" "build step 4 is" "${image}" retention \
+    $'          retention-days: 7\n' $'          retention-days: 90\n'
+  workflow_refused "upload without the checksums file" "build step 4 is" "${image}" upload-path \
+    $'            dist/stateradar_${{ steps.tag.outputs.version }}_checksums.txt\n' ''
+  workflow_refused "publish checkout with a token" "publish step 1 is" "${image}" checkout-token \
+    $'        with:\n          persist-credentials: false\n\n      - name: Download' \
+    $'        with:\n          persist-credentials: false\n          token: ${{ github.token }}\n\n      - name: Download'
+  workflow_refused "download from another run" "publish step 2 is" "${image}" run-id \
+    $'          path: release\n' $'          path: release\n          run-id: 1\n'
+  workflow_refused "download from another repository" "publish step 2 is" "${image}" repository \
+    $'          path: release\n' $'          path: release\n          repository: other/repository\n'
+  workflow_refused "download of another artifact" "publish step 2 is" "${image}" artifact-name \
+    $'          name: release-files\n          path: release\n' $'          name: other-files\n          path: release\n'
+  workflow_refused "a working directory" "publish step 3 is" "${image}" working-directory \
+    $'      - name: Check the release files\n' $'      - name: Check the release files\n        working-directory: release\n'
+  workflow_refused "a renamed attest step" "publish step 4 is" "${image}" attest-name \
+    $'      - name: Attest the release files\n' $'      - name: Attest\n'
+  workflow_refused "a publish env literal" "publish step 5 is" "${image}" publish-env \
+    $'          RELEASE_TAG: ${{ needs.build.outputs.tag }}\n        run: scripts/publish-release.sh release' \
+    $'          RELEASE_TAG: v9.9.9\n        run: scripts/publish-release.sh release'
 
   file="${WORK_DIR}/workflow-not-yaml.yml"
   printf 'jobs: [\n' >"${file}"

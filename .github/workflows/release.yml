@@ -32,7 +32,6 @@ jobs:
       contents: read
     outputs:
       tag: ${{ steps.tag.outputs.tag }}
-      prerelease: ${{ steps.tag.outputs.prerelease }}
 
     steps:
       - name: Checkout code
@@ -108,5 +107,4 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ needs.build.outputs.tag }}
-          RELEASE_PRERELEASE: ${{ needs.build.outputs.prerelease }}
         run: scripts/publish-release.sh release

@@ -41,17 +41,19 @@ VERSION=0.1.0
 ARCHIVE="stateradar_${VERSION}_linux_amd64.tar.gz"
 WORKFLOW=https://github.com/genie-code/stateradar-cli/.github/workflows/release.yml
 gh release download "v${VERSION}" --repo genie-code/stateradar-cli \
-  --pattern "${ARCHIVE}" --pattern "stateradar_${VERSION}_checksums.txt"
-sha256sum --check --ignore-missing "stateradar_${VERSION}_checksums.txt"
-gh attestation verify "${ARCHIVE}" --repo genie-code/stateradar-cli \
-  --cert-identity "${WORKFLOW}@refs/tags/v${VERSION}" \
-  --deny-self-hosted-runners
-tar -xzf "${ARCHIVE}" stateradar
-./stateradar version
+  --pattern "${ARCHIVE}" --pattern "stateradar_${VERSION}_checksums.txt" &&
+  sha256sum --check --ignore-missing "stateradar_${VERSION}_checksums.txt" &&
+  gh attestation verify "${ARCHIVE}" --repo genie-code/stateradar-cli \
+    --cert-identity "${WORKFLOW}@refs/tags/v${VERSION}" \
+    --deny-self-hosted-runners &&
+  tar -xzf "${ARCHIVE}" stateradar &&
+  ./stateradar version
 ```
 
-Each command exits non-zero when its check fails; do not run the binary
-then. `gh attestation verify` reads the attestation from the GitHub API, so
+The commands after the variables are joined with `&&`, so a command that
+fails, a check included, stops the rest: the binary is unpacked and run
+only after both checks passed, and the shell stays open. The block works
+in bash and zsh. `gh attestation verify` reads the attestation from the GitHub API, so
 `gh` has to be signed in (`gh auth login`) or have `GH_TOKEN` set; it refuses
 to run otherwise. Where GNU `sha256sum` is missing, compare the output of
 `shasum -a 256 FILE` (macOS) or `Get-FileHash FILE` (PowerShell) with the
@@ -317,6 +319,8 @@ and how a release is cut: [DEVELOPMENT.md](DEVELOPMENT.md).
 
 ## Licence
 
-Apache License 2.0, see [LICENSE](LICENSE). The licence covers this code. It
-grants no right to use the StateRadar name, logo or other marks of Genie
-Code (section 6 of the licence).
+Apache License 2.0, see [LICENSE](LICENSE). The licence covers this code.
+Its section 6 says that it "does not grant permission to use the trade
+names, trademarks, service marks, or product names of the Licensor, except
+as required for reasonable and customary use in describing the origin of the
+Work and reproducing the content of the NOTICE file".

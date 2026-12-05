@@ -81,6 +81,11 @@ check_checksums() {
   local dir="${1}" checksums="${2}" archives="${3}" listed
   listed="$(listed_files "${dir}/${checksums}")"
   [[ "${listed}" == "${archives}" ]] || die "${checksums} lists '${listed//$'\n'/ }', expected '${archives//$'\n'/ }'"
+  # The line check and --strict overlap without either covering the other.
+  # sha256sum accepts an uppercase hash and one space before the name, which
+  # the line check refuses. bash's read drops NUL bytes, so a line with a NUL
+  # inside the hash passes the line check, and sha256sum without --strict
+  # skips that line as malformed and passes the file; --strict refuses it.
   (cd "${dir}" && sha256sum --check --strict --quiet "${checksums}") || die "an archive does not match ${checksums}"
 }
 

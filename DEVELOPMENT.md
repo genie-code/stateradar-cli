@@ -29,10 +29,14 @@ make release-check  # GoReleaser check, snapshot build, release script tests
 make ci-local       # every CI check, on a clean checkout of HEAD
 ```
 
-Docker and jq are prerequisites, and `release-check` also needs zip:
-`lint`, `actionlint`, `shellcheck` and `release-check` run pinned images,
-with no network and the sources mounted read-only, so a local run checks
-with the same releases as CI. `make ci-local` checks out `HEAD` into a
+`test`, `vuln` and `fmt-check` run the Go toolchain. `lint`, `actionlint`,
+`shellcheck` and `release-check` need Docker: they run pinned images, with
+no network and the sources mounted read-only, so a local run checks with the
+same releases as CI. `actionlint` and `release-check` also need jq and bash
+4.4 or later, and `release-check` needs zip, unzip, tar, sha256sum and git
+2.32 or later besides (its tests set `GIT_CONFIG_GLOBAL`, which git reads
+since 2.32). `make ci-local` needs all of these; before it starts it checks
+the bash version and that each tool is installed, not the git version. `make ci-local` checks out `HEAD` into a
 temporary worktree, so uncommitted changes play no part, and refuses a
 `.github/workflows/ci.yml` whose jobs or run steps it does not mirror. It
 reads only `ci.yml`: when CI gains a job, add it to `scripts/ci-local.sh` in
@@ -41,13 +45,16 @@ the same change.
 The release workflow, `.github/workflows/release.yml`, runs only for release
 tags, so no CI check runs its steps. What checks it instead: `make actionlint`
 lints it, refuses a `${{ }}` expression in a run script of any workflow
-(`scripts/check-workflow-expressions.sh`), and pins the release workflow's
-trigger, permissions, concurrency and steps
-(`scripts/check-release-workflow.sh`); `make release-check` builds a
-snapshot with its GoReleaser configuration and tests the guards of the
-scripts it calls (`scripts/test-release-scripts.sh`). The workflow check
-guards against an accidental change, not against an author who changes the
-workflow and the check together; review is the control for that.
+(`scripts/check-workflow-expressions.sh`), and pins the release workflow as
+yq parses it, every key and value apart from the versions of the actions it
+uses (`scripts/check-release-workflow.sh`); `make release-check` builds a
+snapshot with its GoReleaser configuration and runs test cases of the
+scripts the workflow calls and of the two workflow checks
+(`scripts/test-release-scripts.sh`). The workflow check guards against an
+accidental change, not against an author who changes the workflow and the
+check together; review is the control for that. Nothing checks that the
+`Makefile` keeps running the two workflow checks in `make actionlint`;
+review is the control for that too.
 
 `make release-check` runs `goreleaser check` on `.goreleaser.yaml` and a
 snapshot build of the six release archives into `dist/`, then checks the
@@ -149,7 +156,8 @@ commit that is on `origin/main`.
   digests GitHub stored with the files (which catches a bad or partial
   upload, not a change by someone who may write to the repository: a draft
   stays open to them until it is published), and only then publishes it. A
-  pre-release is published as such and not marked latest.
+  pre-release, which `scripts/publish-release.sh` tells from the tag's
+  suffix, is published as such and not marked latest.
 - One run per tag at a time; a later run does not cancel a run in progress.
 
 Two builds of the same tag gave byte-identical archives (tested on one
@@ -194,8 +202,13 @@ Tags are not moved or deleted to repair a release; a fix is a new version.
   nothing was published. Fix the commit on `main` and tag a new version.
   The refused tag can be deleted by hand, since no release used it.
 - **A step failed for a passing reason** (a runner, network or API error):
-  re-run the failed jobs. If `publish` left a draft release, delete the
-  draft first: `publish` refuses to publish while the tag has a release.
+  re-run the failed jobs. When only `publish` failed, that re-runs `publish`
+  alone, which downloads the files `build` uploaded as a workflow artifact;
+  the upload step keeps that artifact for 7 days (`retention-days: 7`), so
+  after that re-run all jobs instead, which builds the files again from the
+  tagged commit. GitHub allows a re-run up to 30 days after the first run. If
+  `publish` left a draft release, delete the draft first: `publish` refuses
+  to publish while the tag has a release.
 - **The workflow itself is broken**: a re-run keeps the run's commit, the
   tagged one, and with it the workflow as that commit has it, so a re-run
   never picks up a fix. Fix the workflow on `main` and release a new

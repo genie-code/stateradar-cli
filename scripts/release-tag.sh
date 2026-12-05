@@ -11,8 +11,8 @@
 #
 # Reads GITHUB_REF and GITHUB_SHA, which the runner sets, and never takes the
 # tag from an expression pasted into a script. When GITHUB_OUTPUT is set, it
-# writes tag, version (the tag without its v) and prerelease (true or false)
-# there; otherwise it prints them.
+# appends tag and version (the tag without its v) there; otherwise it prints
+# them.
 #
 # Requires: bash 4.4+ and git.
 set -euo pipefail
@@ -65,11 +65,8 @@ check_on_main() {
 }
 
 write_outputs() {
-  local tag="${1}" prerelease="false" outputs
-  if [[ "${tag}" == *-* ]]; then
-    prerelease="true"
-  fi
-  outputs="$(printf 'tag=%s\nversion=%s\nprerelease=%s\n' "${tag}" "${tag#v}" "${prerelease}")"
+  local tag="${1}" outputs
+  outputs="$(printf 'tag=%s\nversion=%s\n' "${tag}" "${tag#v}")"
   if [[ -n "${GITHUB_OUTPUT:-}" ]]; then
     printf '%s\n' "${outputs}" >>"${GITHUB_OUTPUT}"
   else
