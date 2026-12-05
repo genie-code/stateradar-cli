@@ -29,6 +29,8 @@ updates:
     directory: "/tools"
     schedule:
       interval: "monthly"
+    cooldown:
+      default-days: 7
     rebase-strategy: "disabled"
     groups:
       tool-images:

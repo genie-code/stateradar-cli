@@ -17,8 +17,8 @@ concurrency:
 
 # One job per check, so a failure names the check and the jobs run in
 # parallel. Each job calls the make target of its own name, and the tool
-# versions those targets use are pinned in the Makefile, so CI and a local
-# run check with the same release. scripts/ci-local.sh runs the same targets
+# versions those targets use are pinned in tools/Dockerfile and the Makefile,
+# so CI and a local run check with the same release. scripts/ci-local.sh runs the same targets
 # and refuses a job list or a run step of this workflow it does not know.
 jobs:
   test:

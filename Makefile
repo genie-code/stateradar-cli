@@ -2,10 +2,13 @@
 
 # Every tool image is named once, by version tag, in tools/Dockerfile, which
 # Dependabot reads (it does not read a Makefile). tool_image takes the stage
-# name after AS and refuses a value that is not repository:tag, because the
-# value ends up in docker run command lines. A missing stage, or one named
-# twice, stops make.
-tool_image = $(or $(shell awk '$$1 == "FROM" && $$3 == "AS" && $$4 == "$(1)" && $$2 ~ "^[a-z0-9][a-z0-9._/-]*:[A-Za-z0-9._-]+$$" { n++; v = $$2 } END { if (n == 1) print v }' tools/Dockerfile),$(error tools/Dockerfile has no valid FROM line for the stage $(1)))
+# name: exactly one line must start with FROM and end with AS and that name,
+# and it must read FROM repository:tag AS name, with a tag that starts with a
+# digit or a v and a digit, because the value ends up in docker run command
+# lines. Any other line for the stage, valid or not, and a missing stage stop
+# make, and so does a missing or unreadable file, for every target.
+# scripts/test-tool-images.sh runs these rules, as part of make release-check.
+tool_image = $(or $(shell awk '/^FROM[ \t]/ && $$(NF-1) == "AS" && $$NF == "$(1)" { n++; if (NF == 4 && $$2 ~ "^[a-z0-9][a-z0-9._/-]*:v?[0-9][A-Za-z0-9._-]*$$") v = $$2 } END { if (n == 1) print v }' tools/Dockerfile),$(error tools/Dockerfile has no valid FROM line for the stage $(1)))
 
 VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 # The recipe reads VERSION from its environment instead of having make paste
@@ -158,6 +161,7 @@ release-check:
 	./scripts/check-release-dist.sh dist $(RELEASE_SNAPSHOT_VERSION)
 	./scripts/check-release-binary.sh dist $(RELEASE_SNAPSHOT_VERSION) $(GORELEASER_IMAGE)
 	./scripts/test-release-scripts.sh dist $(RELEASE_SNAPSHOT_VERSION) $(GORELEASER_IMAGE) $(YQ_IMAGE)
+	./scripts/test-tool-images.sh
 
 # The release build, meant for .github/workflows/release.yml, which runs it
 # after scripts/release-tag.sh accepted RELEASE_TAG. GoReleaser refuses a

@@ -1,5 +1,6 @@
 # The tool images the Makefile runs (lint, actionlint, shellcheck,
-# release-check), pinned by version tag. Nothing builds this file: the
+# release-check, and release-dist, which builds the released binaries),
+# pinned by version tag. Nothing builds this file: the
 # Makefile reads each image from the FROM line whose stage is named after the
 # tool (tool_image), and the file exists because Dependabot updates the tags
 # in a Dockerfile and cannot read a Makefile. A new tool image is added here

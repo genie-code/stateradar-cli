@@ -1,0 +1,193 @@
+#!/usr/bin/env bash
+# Copyright 2026 Genie Code
+# SPDX-License-Identifier: Apache-2.0
+#
+# Tests the rules by which the Makefile takes a tool image from
+# tools/Dockerfile (tool_image): exactly one line that starts with FROM and
+# ends with AS and the stage name, reading FROM repository:tag AS stage with
+# a tag that starts with a digit or a v and a digit. Each case writes a
+# Dockerfile of its own into a scratch copy of the Makefile and runs make on
+# it: an accepting case must resolve all five image variables to the values
+# the case holds, a refusing case must make make stop with the message that
+# names the stage, so a refusal for another reason does not pass. A last case
+# resolves the repository's own tools/Dockerfile.
+#
+# Usage: scripts/test-tool-images.sh
+#   Run from the repository root: it reads ./Makefile and ./tools/Dockerfile
+#   and writes only to a directory of its own.
+#
+# The cases pin the rules they name. They are samples of input, not a proof
+# for every possible line.
+#
+# Requires: bash 4.4+, make and awk.
+set -euo pipefail
+
+if ((BASH_VERSINFO[0] < 4 || (BASH_VERSINFO[0] == 4 && BASH_VERSINFO[1] < 4))); then
+  printf 'test-tool-images: bash 4.4 or later is required, this is %s\n' "${BASH_VERSION}" >&2
+  exit 1
+fi
+export LC_ALL=C
+
+# The stages in the order the Makefile reads them, with the line each gets
+# in a case that does not change it.
+readonly STAGES=(golangci-lint actionlint yq shellcheck goreleaser)
+readonly -A BASE_LINES=(
+  ["golangci-lint"]="FROM golangci/golangci-lint:v1.0.0 AS golangci-lint"
+  ["actionlint"]="FROM rhysd/actionlint:2.0.0 AS actionlint"
+  ["yq"]="FROM mikefarah/yq:3.0.0 AS yq"
+  ["shellcheck"]="FROM koalaman/shellcheck:v4.0.0 AS shellcheck"
+  ["goreleaser"]="FROM goreleaser/goreleaser:v5.0.0 AS goreleaser"
+)
+readonly SHA="0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+
+WORK_DIR=""
+CASES=0
+FAILED=0
+PROBE_RC=0
+PROBE_OUT=""
+
+log() {
+  printf 'test-tool-images: %s\n' "$*" >&2
+}
+
+die() {
+  log "$@"
+  exit 1
+}
+
+cleanup() {
+  if [[ -n "${WORK_DIR}" ]]; then
+    rm -rf -- "${WORK_DIR}"
+  fi
+}
+
+# write_dockerfile OMITTED_STAGE LINE...: the base lines of every stage but
+# the omitted one ("" omits none), then the given lines, one a line.
+write_dockerfile() {
+  local omitted="${1}" stage
+  shift
+  mkdir -p "${WORK_DIR}/tools"
+  : >"${WORK_DIR}/tools/Dockerfile"
+  for stage in "${STAGES[@]}"; do
+    if [[ "${stage}" != "${omitted}" ]]; then
+      printf '%s\n' "${BASE_LINES[${stage}]}" >>"${WORK_DIR}/tools/Dockerfile"
+    fi
+  done
+  if (($# > 0)); then
+    printf '%s\n' "$@" >>"${WORK_DIR}/tools/Dockerfile"
+  fi
+}
+
+# probe runs make on the scratch copy and prints the five images on one line.
+probe() {
+  PROBE_RC=0
+  PROBE_OUT="$(make -s -C "${WORK_DIR}" -f Makefile -f probe.mk probe 2>&1)" || PROBE_RC=$?
+}
+
+pass() {
+  CASES=$((CASES + 1))
+}
+
+fail() {
+  CASES=$((CASES + 1))
+  FAILED=$((FAILED + 1))
+  log "FAIL: ${1}"
+  printf '%s\n' "${PROBE_OUT}" | head -n 3 | sed 's/^/    /' >&2
+}
+
+# accept NAME EXPECTED_YQ LINE...: the stage yq is replaced by the lines, and
+# make must resolve every image, yq to EXPECTED_YQ.
+accept() {
+  local name="${1}" want_yq="${2}" want
+  shift 2
+  write_dockerfile yq "$@"
+  want="golangci/golangci-lint:v1.0.0 rhysd/actionlint:2.0.0 ${want_yq} koalaman/shellcheck:v4.0.0 goreleaser/goreleaser:v5.0.0"
+  probe
+  if [[ "${PROBE_RC}" -eq 0 && "${PROBE_OUT}" == "${want}" ]]; then pass; else fail "accepting case: ${name}"; fi
+}
+
+# refuse NAME LINE...: the stage yq is replaced by the lines, and make must
+# stop with the message that names the stage yq.
+refuse() {
+  local name="${1}"
+  shift
+  write_dockerfile yq "$@"
+  probe
+  if [[ "${PROBE_RC}" -ne 0 && "${PROBE_OUT}" == *"has no valid FROM line for the stage yq."* ]]; then
+    pass
+  else
+    fail "refusing case: ${name}"
+  fi
+}
+
+main() {
+  local stage lines value
+  [[ -f Makefile && -f tools/Dockerfile ]] || die "run from the repository root, with Makefile and tools/Dockerfile"
+  WORK_DIR="$(mktemp -d)"
+  trap cleanup EXIT
+  cp Makefile "${WORK_DIR}/Makefile"
+  # shellcheck disable=SC2016 # reason: the $(...) are make variables for the probe, not shell
+  printf 'probe:\n\t@echo "$(GOLANGCI_LINT_IMAGE) $(ACTIONLINT_IMAGE) $(YQ_IMAGE) $(SHELLCHECK_IMAGE) $(GORELEASER_IMAGE)"\n' >"${WORK_DIR}/probe.mk"
+
+  accept "one valid line" "mikefarah/yq:4.54.3" "FROM mikefarah/yq:4.54.3 AS yq"
+  accept "a tag with a v" "mikefarah/yq:v4.54.3" "FROM mikefarah/yq:v4.54.3 AS yq"
+  accept "a registry in the name" "ghcr.io/org/yq:1.2.3" "FROM ghcr.io/org/yq:1.2.3 AS yq"
+  accept "a comment and a blank line around it" "mikefarah/yq:4.54.3" \
+    "# FROM evil/yq:9 AS yq" "" "FROM mikefarah/yq:4.54.3 AS yq" ""
+
+  refuse "no line for the stage"
+  refuse "two valid lines" "FROM mikefarah/yq:4.54.3 AS yq" "FROM mikefarah/yq:4.54.4 AS yq"
+  refuse "a valid line and a digest line" "FROM mikefarah/yq:4.54.3 AS yq" "FROM mikefarah/yq:4.54.3@sha256:${SHA} AS yq"
+  refuse "a valid line and a platform line" "FROM mikefarah/yq:4.54.3 AS yq" "FROM --platform=linux/amd64 mikefarah/yq:4.54.3 AS yq"
+  refuse "a valid line and one with a semicolon" "FROM mikefarah/yq:4.54.3 AS yq" "FROM mikefarah/yq:4.54.4;id AS yq"
+  refuse "only a semicolon in the tag" "FROM mikefarah/yq:4.54.3;id AS yq"
+  # shellcheck disable=SC2016 # reason: the line holds shell syntax that must stay literal
+  refuse "a command substitution in the tag" 'FROM mikefarah/yq:$(id) AS yq'
+  # shellcheck disable=SC2016 # reason: the line holds shell syntax that must stay literal
+  refuse "a backtick in the tag" 'FROM mikefarah/yq:`id` AS yq'
+  refuse "no tag" "FROM mikefarah/yq AS yq"
+  refuse "the tag latest" "FROM mikefarah/yq:latest AS yq"
+  refuse "a tag that is an option" "FROM mikefarah/yq:--privileged AS yq"
+  refuse "an image that is an option" "FROM -x:1 AS yq"
+  refuse "an upper case name" "FROM Mikefarah/yq:4.54.3 AS yq"
+  refuse "a digest instead of a tag" "FROM mikefarah/yq@sha256:${SHA} AS yq"
+  refuse "a platform flag" "FROM --platform=linux/amd64 mikefarah/yq:4.54.3 AS yq"
+  refuse "AS in lower case" "FROM mikefarah/yq:4.54.3 as yq"
+  refuse "FROM in lower case" "from mikefarah/yq:4.54.3 AS yq"
+  refuse "an indented line" "  FROM mikefarah/yq:4.54.3 AS yq"
+  refuse "a carriage return at the end" $'FROM mikefarah/yq:4.54.3 AS yq\r'
+  refuse "a field after the stage name" "FROM mikefarah/yq:4.54.3 AS yq extra"
+  refuse "a field between the image and AS" "FROM mikefarah/yq:4.54.3 extra AS yq"
+  refuse "a stage name that only starts like the stage" "FROM mikefarah/yq:4.54.3 AS yq-old"
+
+  # Every stage the Makefile asks for must exist in the fixture, and a
+  # missing one must stop make by naming that stage.
+  for stage in "${STAGES[@]}"; do
+    write_dockerfile "${stage}"
+    probe
+    if [[ "${PROBE_RC}" -ne 0 && "${PROBE_OUT}" == *"has no valid FROM line for the stage ${stage}."* ]]; then pass; else fail "refusing case: the stage ${stage} is missing"; fi
+  done
+
+  rm -f "${WORK_DIR}/tools/Dockerfile"
+  probe
+  if [[ "${PROBE_RC}" -ne 0 && "${PROBE_OUT}" == *"has no valid FROM line for the stage "* ]]; then pass; else fail "refusing case: no tools/Dockerfile"; fi
+
+  # The repository's own file: five images, each a repository:tag.
+  cp tools/Dockerfile "${WORK_DIR}/tools/Dockerfile"
+  probe
+  read -r -a lines <<<"${PROBE_OUT}"
+  if [[ "${PROBE_RC}" -eq 0 && "${#lines[@]}" -eq 5 ]]; then
+    for value in "${lines[@]}"; do
+      if [[ "${value}" =~ ^[a-z0-9][a-z0-9._/-]*:v?[0-9][A-Za-z0-9._-]*$ ]]; then pass; else fail "the repository's tools/Dockerfile holds '${value}'"; fi
+    done
+  else
+    fail "the repository's tools/Dockerfile does not resolve five images"
+  fi
+
+  if ((FAILED > 0)); then
+    die "${FAILED} of ${CASES} tool image cases failed"
+  fi
+  log "all ${CASES} tool image cases passed"
+}
+
+main "$@"

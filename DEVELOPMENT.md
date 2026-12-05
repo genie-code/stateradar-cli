@@ -25,11 +25,14 @@ make vuln           # govulncheck, pinned version
 make fmt-check      # gofmt
 make actionlint     # workflow lint and release workflow checks, pinned images
 make shellcheck     # shell scripts, pinned image
-make release-check  # GoReleaser check, snapshot build, release script tests
+make release-check  # GoReleaser check, snapshot build, release script and tool image tests
 make ci-local       # every CI check, on a clean checkout of HEAD
 ```
 
-`test`, `vuln` and `fmt-check` run the Go toolchain. `lint`, `actionlint`,
+Every target needs awk and a readable `tools/Dockerfile`: make takes the tool
+images from it when it starts (see "Tool versions"), so a malformed file stops
+every target, not only the Docker ones. `test`, `vuln` and `fmt-check` run
+the Go toolchain. `lint`, `actionlint`,
 `shellcheck` and `release-check` need Docker: they run pinned images, with
 no network and the sources mounted read-only, so a local run checks with the
 same releases as CI. `actionlint` and `release-check` also need jq and bash
@@ -205,7 +208,10 @@ hand and pushed again once the repository is public.
 The release workflow runs only for release tags, so a change to it, to a
 script it calls, or a Dependabot bump of an action it uses is first run by
 a real release. After such a change, cut a pre-release (`vX.Y.Z-rc.N`) and
-verify it before the next release.
+verify it before the next release. A new `goreleaser` image is in the same
+position: `make release-check` runs it with `--snapshot` only, while
+`make release-dist`, which the release workflow runs, first runs it at a real
+release.
 
 ### When something goes wrong
 
@@ -239,11 +245,18 @@ Tags are not moved or deleted to repair a release; a fix is a new version.
 
 GoReleaser (`GORELEASER_IMAGE`) and the other tool images are pinned by
 version tag in `tools/Dockerfile`, which nothing builds. The `Makefile` reads
-each image from the `FROM` line named after its tool (`tool_image`, which
-stops make unless exactly one such line holds a `repository:tag` image).
-Dependabot reads Dockerfiles and not a `Makefile`, which is why the pins are
-there; it updates the tags in its monthly grouped pull request. The actions
-in the workflows are pinned by version tag and updated by Dependabot too.
+each image from the `FROM` line named after its tool (`tool_image`: exactly
+one line that starts with `FROM` and ends with `AS` and the tool's name, which
+must read `FROM repository:tag AS name`, or make stops; `make release-check`
+runs `scripts/test-tool-images.sh` on these rules, which tests samples of
+input, not every line). Dependabot reads Dockerfiles and not a `Makefile`,
+which is why the pins are there. It is expected to update the tags in its
+monthly grouped pull request (untried until its first one), with a cooldown
+of 7 days after a tag's release. A tag on a registry can be pushed again, so
+an image can change without a change here, and the attestation of a release
+records the commit it was built from, not the image that built it. The
+actions in the workflows are pinned by version tag and updated by Dependabot
+too.
 Among the pins it does not read, and which are updated by hand, are the
 `govulncheck` version (`GOVULNCHECK_VERSION` in the `Makefile`), the Go
 version of the CI jobs (`go-version` in `.github/workflows/ci.yml`) and the
