@@ -19,7 +19,7 @@ concurrency:
 # parallel. Each job calls the make target of its own name, and the tool
 # versions those targets use are pinned in the Makefile, so CI and a local
 # run check with the same release. scripts/ci-local.sh runs the same targets
-# and refuses a job list or a run step it does not know.
+# and refuses a job list or a run step of this workflow it does not know.
 jobs:
   test:
     name: Test
@@ -105,3 +105,18 @@ jobs:
 
       - name: Check shell scripts
         run: make shellcheck
+
+  release-check:
+    name: Release Build Check
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      # The pinned GoReleaser image brings its own Go, so no setup-go.
+      - name: Check the release build
+        run: make release-check

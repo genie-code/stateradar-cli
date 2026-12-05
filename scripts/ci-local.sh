@@ -9,12 +9,14 @@
 # The commit is checked out into a temporary worktree, so uncommitted changes
 # and untracked files play no part, just as in CI. Every CI job runs exactly
 # one step of its own, `make <job>`; the script runs the same targets in the
-# worktree, and refuses a workflow whose job list or run steps differ from
-# what it mirrors, so a job added to CI without a local counterpart fails here
-# instead of going unchecked.
+# worktree, and refuses a ci.yml whose job list or run steps differ from what
+# it mirrors, so a job added to CI without a local counterpart fails here
+# instead of going unchecked. It reads only ci.yml: the release workflow is
+# checked by make actionlint and make release-check (DEVELOPMENT.md).
 #
 # Requires: bash 4.4+, git, go, make, docker (daemon running), awk, sed,
-# sort, cut, paste and mktemp.
+# sort, cut, paste, mktemp, jq (make actionlint and release-check), and for
+# make release-check tar, zip, unzip and sha256sum.
 set -euo pipefail
 
 # Checked first, in syntax bash 3.2 (the macOS default) still parses, so an
@@ -28,7 +30,7 @@ shopt -s inherit_errexit
 
 readonly WORKFLOW=".github/workflows/ci.yml"
 # The CI jobs this script mirrors, sorted.
-readonly MIRRORED_JOBS=(actionlint lint shellcheck test vuln)
+readonly MIRRORED_JOBS=(actionlint lint release-check shellcheck test vuln)
 
 WORK_DIR=""
 WORKTREE_ADDED=""
@@ -59,7 +61,7 @@ cleanup() {
 
 check_prerequisites() {
   local tool
-  for tool in git go make docker awk sed sort cut paste mktemp; do
+  for tool in git go make docker awk sed sort cut paste mktemp jq tar zip unzip sha256sum; do
     command -v "${tool}" >/dev/null || die "${tool} is required"
   done
   docker info --format '{{.ServerVersion}}' >/dev/null || die "the docker daemon is not reachable"
