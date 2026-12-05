@@ -1,3 +1,6 @@
+// Copyright 2026 Genie Code
+// SPDX-License-Identifier: Apache-2.0
+
 // Package redact takes the API token out of text before anything else
 // happens to it. A server can send the token back inside any string (a
 // resource value that holds it, an error message), and once such a string is

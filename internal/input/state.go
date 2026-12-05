@@ -1,3 +1,6 @@
+// Copyright 2026 Genie Code
+// SPDX-License-Identifier: Apache-2.0
+
 // Package input reads the Terraform or OpenTofu state to upload. The state
 // can hold secrets, so it is only ever held in memory: never written to disk
 // or a temporary file, and never printed.

@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# Copyright 2026 Genie Code
+# SPDX-License-Identifier: Apache-2.0
 #
 # Tests the guards of the release scripts, in both directions: each case
 # that must pass passes, and each case that must be refused is refused with
@@ -633,7 +635,7 @@ test_release_workflow() {
   local image="${1}" check file
   check="${SCRIPTS_DIR}/check-release-workflow.sh"
   local check_step=$'      - name: Check the release files\n        env:\n          RELEASE_TAG: ${{ needs.build.outputs.tag }}\n        run: scripts/check-release-dist.sh release "${RELEASE_TAG#v}"\n\n'
-  local attest_step=$'      - name: Attest the release files\n        uses: actions/attest-build-provenance@v4\n        with:\n          subject-path: release/stateradar_*\n\n'
+  local attest_step=$'      - name: Attest the release files\n        uses: actions/attest@v4\n        with:\n          subject-path: release/stateradar_*\n\n'
 
   workflow_case unchanged 'name: Release' 'name: Release'
   file="${WORKFLOW_FILE}"

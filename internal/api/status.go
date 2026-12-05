@@ -1,3 +1,6 @@
+// Copyright 2026 Genie Code
+// SPDX-License-Identifier: Apache-2.0
+
 package api
 
 // Scan statuses, as the StateRadar API reports them. A scan is queued,

@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# Copyright 2026 Genie Code
+# SPDX-License-Identifier: Apache-2.0
 #
 # Publishes the release of a tag with the files the release workflow built,
 # checked and attested: it confirms through the GitHub API that the tag still

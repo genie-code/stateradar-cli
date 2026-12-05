@@ -1,3 +1,6 @@
+// Copyright 2026 Genie Code
+// SPDX-License-Identifier: Apache-2.0
+
 // Package version holds the build version, injected at build time via
 // -ldflags "-X github.com/genie-code/stateradar-cli/internal/version.Version=...".
 package version

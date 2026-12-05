@@ -1,3 +1,6 @@
+// Copyright 2026 Genie Code
+// SPDX-License-Identifier: Apache-2.0
+
 // Package api holds the StateRadar API's response shapes as this CLI reads
 // them, and their decoding. The contract is the StateRadar API's answers on
 // the routes a machine API token may call (the upload, the scan record and

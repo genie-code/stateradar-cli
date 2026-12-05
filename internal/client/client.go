@@ -1,3 +1,6 @@
+// Copyright 2026 Genie Code
+// SPDX-License-Identifier: Apache-2.0
+
 // Package client talks to the StateRadar API with a machine API token: the
 // state upload, the scan's status and the project's drift records, three of
 // the four routes a token may call. It owns the HTTP rules: the token goes only to the

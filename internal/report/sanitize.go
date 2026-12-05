@@ -1,3 +1,6 @@
+// Copyright 2026 Genie Code
+// SPDX-License-Identifier: Apache-2.0
+
 // Package report renders a scan's outcome as text or JSON, and neutralizes
 // untrusted strings before they reach a terminal.
 package report

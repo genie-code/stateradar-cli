@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# Copyright 2026 Genie Code
+# SPDX-License-Identifier: Apache-2.0
 #
 # Decides whether the tag a release workflow run was started for may be
 # released, before anything is built: the tag must be a full release version

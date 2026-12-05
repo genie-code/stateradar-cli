@@ -22,3 +22,14 @@ updates:
     groups:
       go-modules:
         patterns: [ "*" ]
+
+  # The tool images the Makefile runs, pinned in tools/Dockerfile because
+  # Dependabot cannot read a Makefile.
+  - package-ecosystem: "docker"
+    directory: "/tools"
+    schedule:
+      interval: "monthly"
+    rebase-strategy: "disabled"
+    groups:
+      tool-images:
+        patterns: [ "*" ]

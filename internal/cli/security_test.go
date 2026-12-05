@@ -1,3 +1,6 @@
+// Copyright 2026 Genie Code
+// SPDX-License-Identifier: Apache-2.0
+
 package cli
 
 import (
@@ -87,7 +90,7 @@ func TestSecurity_APIURLChecks(t *testing.T) {
 		{"fragment", api.server.URL + "#hunter2-pw", "must not hold a query or a fragment", "hunter2-pw"},
 		{"a path", api.server.URL + "/api/v1", "must be the host only", ""},
 		{"another scheme", "ftp://example.com", "must use https", ""},
-		{"not absolute", "app.stateradar.io", "not an absolute URL", ""},
+		{"not absolute", "app.example.com", "not an absolute URL", ""},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
