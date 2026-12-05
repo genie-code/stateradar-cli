@@ -1,3 +1,6 @@
+// Copyright 2026 Genie Code
+// SPDX-License-Identifier: Apache-2.0
+
 // Command stateradar uploads Terraform or OpenTofu state to StateRadar for a
 // drift scan.
 package main

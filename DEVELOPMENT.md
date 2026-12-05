@@ -25,12 +25,15 @@ make vuln           # govulncheck, pinned version
 make fmt-check      # gofmt
 make actionlint     # workflow lint and release workflow checks, pinned images
 make shellcheck     # shell scripts, pinned image
-make release-check  # GoReleaser check, snapshot build, release script tests
+make release-check  # GoReleaser check, snapshot build, release script and tool image tests
 make ci-local       # every CI check, on a clean checkout of HEAD
 ```
 
-`test`, `vuln` and `fmt-check` run the Go toolchain. `lint`, `actionlint`,
-`shellcheck` and `release-check` need Docker: they run pinned images, with
+Every target needs awk and a readable `tools/Dockerfile`: make takes the tool
+images from it when it starts (see "Tool versions"), so a malformed file stops
+every target, not only the Docker ones. `test`, `vuln` and `fmt-check` run
+the Go toolchain. `lint`, `actionlint`, `shellcheck` and `release-check` need
+Docker: they run pinned images, with
 no network and the sources mounted read-only, so a local run checks with the
 same releases as CI. `actionlint` and `release-check` also need jq and bash
 4.4 or later, and `release-check` needs zip, unzip, tar, sha256sum and git
@@ -39,8 +42,10 @@ since 2.32). `make ci-local` needs all of these; before it starts it checks
 the bash version and that each tool is installed, not the git version.
 
 `make ci-local` checks out `HEAD` into a temporary worktree, so uncommitted
-changes play no part, and refuses a
-`.github/workflows/ci.yml` whose jobs or run steps it does not mirror. It
+changes play no part in what it checks (a malformed uncommitted
+`tools/Dockerfile` still stops it, since make reads that file before the
+script starts), and it refuses a `.github/workflows/ci.yml` whose jobs or run
+steps it does not mirror. It
 reads only `ci.yml`: when CI gains a job, add it to `scripts/ci-local.sh` in
 the same change.
 
@@ -158,8 +163,12 @@ commit that is on `origin/main`.
   artifact.
 - `publish` (`contents: write`, `id-token: write`, `attestations: write`)
   runs no build tool. It checks the files again, under the version of the
-  same tag it publishes, attests all seven with
-  `actions/attest-build-provenance`, confirms through the GitHub API that the
+  same tag it publishes, attests all seven with `actions/attest` (what
+  `actions/attest-build-provenance` v4 wraps; the permission
+  `artifact-metadata: write`, which the action documents, is for the
+  storage records it creates only with `push-to-registry`, which this
+  workflow does not use, so it is not granted: untried until the first
+  release runs), confirms through the GitHub API that the
   tag still names the built commit and that the tag has no release yet,
   creates the release as a draft with the files attached, compares the
   digests GitHub stored with the files (which catches a bad or partial
@@ -201,7 +210,10 @@ hand and pushed again once the repository is public.
 The release workflow runs only for release tags, so a change to it, to a
 script it calls, or a Dependabot bump of an action it uses is first run by
 a real release. After such a change, cut a pre-release (`vX.Y.Z-rc.N`) and
-verify it before the next release.
+verify it before the next release. A new `goreleaser` image is in the same
+position: `make release-check` runs its `check` and a `--snapshot` build
+only, while `make release-dist`, which the release workflow runs, first runs
+it at a real release.
 
 ### When something goes wrong
 
@@ -234,15 +246,37 @@ Tags are not moved or deleted to repair a release; a fix is a new version.
 ### Tool versions
 
 GoReleaser (`GORELEASER_IMAGE`) and the other tool images are pinned by
-version tag in the `Makefile`; Dependabot is not configured for them, so
-they are updated by hand. The actions in the workflows are pinned by
-version tag and updated by Dependabot.
+version tag in `tools/Dockerfile`, which nothing builds. The `Makefile` reads
+each image from the `FROM` line named after its tool (`tool_image`: exactly
+one line that starts with `FROM` and a space or a tab and has `AS` and the
+tool's name as its last two words, which must read `FROM repository:tag AS
+name`, or make stops; a line in another case or an indented one is not read;
+`make release-check` runs `scripts/test-tool-images.sh` on these rules, which
+tries samples of input and, at seven places (the first character, the
+inside and the end of the name, the colon, the first character of the tag,
+the place after a `v` and the end of the tag), every printable ASCII
+character that the rule does not allow there). Dependabot
+reads Dockerfiles and not a `Makefile`, which is why the pins are there. It is
+expected to update the tags in its monthly grouped pull request (untried until
+its first one), with a cooldown of 7 days after Docker Hub last saw the tag
+pushed. Dependabot's own documentation for Docker (`docker/README.md` in
+dependabot-core) says that for an image on another registry it finds no
+publication date and allows the update, so no cooldown applies there (all five
+images are on Docker Hub today). A tag on a registry can be pushed again, so
+an image can change without a change here, and the attestation of a release
+records the commit it was built from, not the image that built it. The
+actions in the workflows are pinned by version tag and updated by Dependabot
+too. Among the pins it does not read, and which are updated by hand, are the
+`govulncheck` version (`GOVULNCHECK_VERSION` in the `Makefile`), the Go
+version of the CI jobs (`go-version` in `.github/workflows/ci.yml`) and the
+runner label (`runs-on`).
 
 The release binaries are built with the Go inside the GoReleaser image,
 while `make vuln` in CI scans with the Go that `actions/setup-go` installs
 (`go-version` in `.github/workflows/ci.yml`). Nothing ties the two
 together, and a Go security release reaches the scan before it reaches a
-GoReleaser image. After a Go security release, bump `GORELEASER_IMAGE` by
-hand to a release built with it, run `make release-check`, and read the Go
-version the binary records with `go version -m` on the linux binary under
+GoReleaser image. After a Go security release, bump the `goreleaser` line of
+`tools/Dockerfile` by hand to a release built with it, run
+`make release-check`, and read the Go version the binary records with
+`go version -m` on the linux binary under
 `dist/`. This is a manual check; nothing enforces it.

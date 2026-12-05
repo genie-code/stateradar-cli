@@ -22,3 +22,18 @@ updates:
     groups:
       go-modules:
         patterns: [ "*" ]
+
+  # The tool images the Makefile runs, pinned in tools/Dockerfile because
+  # Dependabot cannot read a Makefile. Only this entry sets a cooldown (the
+  # other two get GitHub's default of 3 days): these images run the checks
+  # and, for goreleaser, the release build, so a new tag waits a week.
+  - package-ecosystem: "docker"
+    directory: "/tools"
+    schedule:
+      interval: "monthly"
+    cooldown:
+      default-days: 7
+    rebase-strategy: "disabled"
+    groups:
+      tool-images:
+        patterns: [ "*" ]

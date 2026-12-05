@@ -1,3 +1,6 @@
+// Copyright 2026 Genie Code
+// SPDX-License-Identifier: Apache-2.0
+
 // Package cli is the stateradar command: argument parsing, configuration
 // from flags and the environment, the scan workflow and its exit codes.
 package cli

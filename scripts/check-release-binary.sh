@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# Copyright 2026 Genie Code
+# SPDX-License-Identifier: Apache-2.0
 #
 # Checks what the release archives hold and that the binary reports the
 # version it was built for: each archive must hold exactly LICENSE, README.md

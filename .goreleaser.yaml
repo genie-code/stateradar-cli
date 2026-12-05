@@ -1,8 +1,9 @@
 # Builds the release archives and their checksums file and publishes
 # nothing: .github/workflows/release.yml attests and uploads them in a job of
 # its own, so GoReleaser never runs where a write token or the OIDC token is
-# available. The image that runs it is pinned in the Makefile
-# (GORELEASER_IMAGE); DEVELOPMENT.md describes the release procedure.
+# available. The image that runs it is pinned in tools/Dockerfile (the
+# Makefile reads it as GORELEASER_IMAGE); DEVELOPMENT.md describes the
+# release procedure.
 version: 2
 
 project_name: stateradar

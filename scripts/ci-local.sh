@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# Copyright 2026 Genie Code
+# SPDX-License-Identifier: Apache-2.0
 #
 # Runs the checks of .github/workflows/ci.yml locally, against a clean
 # checkout of a commit, so a broken commit is caught before it is pushed

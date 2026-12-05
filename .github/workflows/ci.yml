@@ -16,9 +16,11 @@ concurrency:
   cancel-in-progress: true
 
 # One job per check, so a failure names the check and the jobs run in
-# parallel. Each job calls the make target of its own name, and the tool
-# versions those targets use are pinned in the Makefile, so CI and a local
-# run check with the same release. scripts/ci-local.sh runs the same targets
+# parallel. Each job calls the make target of its own name. The tool images
+# and the govulncheck version those targets run are pinned in tools/Dockerfile
+# and the Makefile, and the Go of the test and vuln jobs by go-version, to its
+# minor version only; host tools such as jq, bash and tar are not pinned.
+# scripts/ci-local.sh runs the same targets
 # and refuses a job list or a run step of this workflow it does not know.
 jobs:
   test:

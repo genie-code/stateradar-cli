@@ -1,3 +1,6 @@
+// Copyright 2026 Genie Code
+// SPDX-License-Identifier: Apache-2.0
+
 package report
 
 // reasonSentence is the fixed sentence for a status_reason code the

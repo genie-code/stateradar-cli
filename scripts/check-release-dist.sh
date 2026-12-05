@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# Copyright 2026 Genie Code
+# SPDX-License-Identifier: Apache-2.0
 #
 # Checks the files a release consists of without running any of them: the
 # six archives (linux and darwin as tar.gz, windows as zip, each on amd64 and

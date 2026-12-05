@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# Copyright 2026 Genie Code
+# SPDX-License-Identifier: Apache-2.0
 #
 # Refuses a ${{ ... }} expression inside the run script of a workflow step.
 # The runner pastes an expression's value into the script before the shell

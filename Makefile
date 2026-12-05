@@ -1,5 +1,17 @@
 .PHONY: build test lint vuln fmt-check actionlint shellcheck release-check release-dist ci-local clean
 
+# Every tool image is named once, by version tag, in tools/Dockerfile, which
+# Dependabot reads (it does not read a Makefile). tool_image takes the stage
+# name: exactly one line must start with FROM and a space or a tab and have AS
+# and that name as its last two words, and it must read FROM repository:tag AS
+# name, with a tag that starts with a digit or a v and a digit, because the
+# value ends up in docker run command lines. Any other such line, valid or
+# not, and a missing stage stop make, and so does a missing or unreadable
+# file, for every target. A line in another case or an indented one is not
+# read.
+# scripts/test-tool-images.sh runs these rules, as part of make release-check.
+tool_image = $(or $(shell awk '/^FROM[ \t]/ && $$(NF-1) == "AS" && $$NF == "$(1)" { n++; if (NF == 4 && $$2 ~ "^[a-z0-9][a-z0-9._/-]*:v?[0-9][A-Za-z0-9._-]*$$") v = $$2 } END { if (n == 1) print v }' tools/Dockerfile),$(error tools/Dockerfile has no valid FROM line for the stage $(1)))
+
 VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 # The recipe reads VERSION from its environment instead of having make paste
 # it into the command line, where the shell would run a command substitution
@@ -22,7 +34,7 @@ test:
 # starts cold. GOTOOLCHAIN=local makes an image whose Go is older than go.mod
 # asks for fail instead of downloading one. None of the mounted paths may be
 # a symlink: Docker would mount its target, wherever that is.
-GOLANGCI_LINT_IMAGE := golangci/golangci-lint:v2.15.0
+GOLANGCI_LINT_IMAGE := $(call tool_image,golangci-lint)
 LINT_SOURCES := go.mod .golangci.yml cmd internal
 
 lint:
@@ -69,8 +81,8 @@ fmt-check:
 # check-release-workflow.sh pins the shape of the release workflow (trigger,
 # permissions, steps) with the pinned yq. Both read only workflow files, so
 # they run here with the other workflow checks.
-ACTIONLINT_IMAGE := rhysd/actionlint:1.7.12
-YQ_IMAGE := mikefarah/yq:4.54.3
+ACTIONLINT_IMAGE := $(call tool_image,actionlint)
+YQ_IMAGE := $(call tool_image,yq)
 
 actionlint:
 	@if [ -L .github ] || [ ! -d .github ]; then \
@@ -90,7 +102,7 @@ actionlint:
 # replacing the reviewed one. shellcheck only prints a message when it cannot
 # read --rcfile and then passes with every optional check off, so the recipe
 # refuses first. The shell, not make, expands the glob.
-SHELLCHECK_IMAGE := koalaman/shellcheck:v0.11.0
+SHELLCHECK_IMAGE := $(call tool_image,shellcheck)
 
 shellcheck:
 	@if [ -L .shellcheckrc ] || [ ! -f .shellcheckrc ] || [ ! -r .shellcheckrc ]; then \
@@ -116,7 +128,7 @@ shellcheck:
 # and last tests the guards of the release scripts against cases they must
 # pass and cases they must refuse. RELEASE_SNAPSHOT_VERSION must equal
 # snapshot.version_template.
-GORELEASER_IMAGE := goreleaser/goreleaser:v2.20.4
+GORELEASER_IMAGE := $(call tool_image,goreleaser)
 RELEASE_SNAPSHOT_VERSION := 0.0.0-snapshot
 RELEASE_CHECK_SOURCES := .goreleaser.yaml go.mod LICENSE README.md cmd internal
 GORELEASER_RUN := docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges \
@@ -151,6 +163,7 @@ release-check:
 	./scripts/check-release-dist.sh dist $(RELEASE_SNAPSHOT_VERSION)
 	./scripts/check-release-binary.sh dist $(RELEASE_SNAPSHOT_VERSION) $(GORELEASER_IMAGE)
 	./scripts/test-release-scripts.sh dist $(RELEASE_SNAPSHOT_VERSION) $(GORELEASER_IMAGE) $(YQ_IMAGE)
+	./scripts/test-tool-images.sh
 
 # The release build, meant for .github/workflows/release.yml, which runs it
 # after scripts/release-tag.sh accepted RELEASE_TAG. GoReleaser refuses a

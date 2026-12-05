@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# Copyright 2026 Genie Code
+# SPDX-License-Identifier: Apache-2.0
 #
 # Pins .github/workflows/release.yml, as yq parses it, to the reviewed
 # content, so an accidental edit fails here instead of at the next release.
@@ -64,8 +66,8 @@ the needs of publish	.jobs.publish.needs | if type == "string" then [.] else . e
 the jobs and steps with if: or continue-on-error	[.jobs | to_entries[] | .key as $job | (.value | select(has("if") or has("continue-on-error")) | $job), (.value.steps[]? | select(has("if") or has("continue-on-error")) | $job + ": " + (.name // .uses // .run))]	[]
 persist-credentials of the checkout steps	[.jobs[].steps[]? | select((.uses // "") | startswith("actions/checkout@")) | (.with // {})["persist-credentials"] | tostring]	["false","false"]
 the steps of build	[.jobs.build.steps[] | unversioned | .uses // ("run: " + .run)]	["actions/checkout","run: scripts/release-tag.sh","run: make release-dist","actions/upload-artifact"]
-the steps of publish	[.jobs.publish.steps[] | unversioned | .uses // ("run: " + .run)]	["actions/checkout","actions/download-artifact","run: scripts/check-release-dist.sh release \"${RELEASE_TAG#v}\"","actions/attest-build-provenance","run: scripts/publish-release.sh release"]
-the inputs of the attest step	[.jobs.publish.steps[] | select((.uses // "") | startswith("actions/attest-build-provenance@")) | .with]	[{"subject-path":"release/stateradar_*"}]
+the steps of publish	[.jobs.publish.steps[] | unversioned | .uses // ("run: " + .run)]	["actions/checkout","actions/download-artifact","run: scripts/check-release-dist.sh release \"${RELEASE_TAG#v}\"","actions/attest","run: scripts/publish-release.sh release"]
+the inputs of the attest step	[.jobs.publish.steps[] | select((.uses // "") | startswith("actions/attest@")) | .with]	[{"subject-path":"release/stateradar_*"}]
 the workflow outside its jobs	del(.jobs)	{"concurrency":{"cancel-in-progress":false,"group":"release-${{ github.ref }}"},"name":"Release","on":{"push":{"tags":["v[0-9]+.[0-9]+.[0-9]+*"]}},"permissions":{"contents":"read"}}
 the job build without its steps	.jobs.build | del(.steps)	{"name":"Build","outputs":{"tag":"${{ steps.tag.outputs.tag }}"},"permissions":{"contents":"read"},"runs-on":"ubuntu-26.04","timeout-minutes":20}
 the job publish without its steps	.jobs.publish | del(.steps)	{"name":"Publish","needs":"build","permissions":{"attestations":"write","contents":"write","id-token":"write"},"runs-on":"ubuntu-26.04","timeout-minutes":15}
@@ -76,7 +78,7 @@ build step 4	.jobs.build.steps[3] | unversioned	{"name":"Hand the release files 
 publish step 1	.jobs.publish.steps[0] | unversioned	{"name":"Checkout code","uses":"actions/checkout","with":{"persist-credentials":false}}
 publish step 2	.jobs.publish.steps[1] | unversioned	{"name":"Download the release files","uses":"actions/download-artifact","with":{"name":"release-files","path":"release"}}
 publish step 3	.jobs.publish.steps[2] | unversioned	{"env":{"RELEASE_TAG":"${{ needs.build.outputs.tag }}"},"name":"Check the release files","run":"scripts/check-release-dist.sh release \"${RELEASE_TAG#v}\""}
-publish step 4	.jobs.publish.steps[3] | unversioned	{"name":"Attest the release files","uses":"actions/attest-build-provenance","with":{"subject-path":"release/stateradar_*"}}
+publish step 4	.jobs.publish.steps[3] | unversioned	{"name":"Attest the release files","uses":"actions/attest","with":{"subject-path":"release/stateradar_*"}}
 publish step 5	.jobs.publish.steps[4] | unversioned	{"env":{"GH_TOKEN":"${{ github.token }}","RELEASE_TAG":"${{ needs.build.outputs.tag }}"},"name":"Publish the release","run":"scripts/publish-release.sh release"}
 '
 

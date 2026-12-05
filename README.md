@@ -319,8 +319,9 @@ and how a release is cut: [DEVELOPMENT.md](DEVELOPMENT.md).
 
 ## Licence
 
-Apache License 2.0, see [LICENSE](LICENSE). The licence covers this code.
-Its section 6 says that it "does not grant permission to use the trade
-names, trademarks, service marks, or product names of the Licensor, except
-as required for reasonable and customary use in describing the origin of the
-Work and reproducing the content of the NOTICE file".
+Copyright 2026 Genie Code. Apache License 2.0, see [LICENSE](LICENSE). The
+licence covers this code. Its section 6 says that it "does not grant
+permission to use the trade names, trademarks, service marks, or product
+names of the Licensor, except as required for reasonable and customary use in
+describing the origin of the Work and reproducing the content of the NOTICE
+file".
