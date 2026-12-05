@@ -268,70 +268,32 @@ Two more ways for server text to affect a GitHub Actions job are outside
 that guard, and neither was tried on a runner:
 
 - **Problem matchers.** The runner applies every problem matcher a job
-  registered to every line a step prints that it does not run as a workflow
+  registered to each line a step prints that it does not run as a workflow
   command, and reports a match as an annotation. `actions/setup-go`
-  registers one by default (owner `go`, pattern
-  `^\s*(.+\.go):(?:(\d+):(\d+):)? (.*)`). A line matches when it holds some
-  text, then the literal `.go: `, then more text, so a string that contains
-  `.go: ` is enough, for example a resource name `x.go: boom`. That matches
-  in text output and in `--format json` output once it reaches the job log.
-  A name that merely ends in `.go` matches only in a text line with no
-  region or id after it, since `.go]:` does not match. In a job that ran
-  setup-go before the CLI, text from the server or from the state can
-  therefore add an error annotation with a message it chose. It names a
-  file only when the line starts with an existing file of the checkout,
-  which a JSON line (it starts with a quote) never does and a text line
-  rarely does. The effect is a misleading annotation: it does not change the
-  step's result and is not code execution. The runner counts at most 10
-  annotations per severity per step (the toolkit's problem matcher
-  documentation adds 50 per job), but still writes every matched line to the
-  log as an error. The guard cannot cover matcher patterns it does not know.
-  The CLI does not remove matchers: a matcher stays registered for the rest
-  of the job, so removing `go` would also drop the job's own Go annotations
-  in later steps. A workflow can run the scan before `actions/setup-go` and
-  similar actions, since a matcher registered later does not apply to an
-  earlier step, or in a job of its own, since matchers belong to a job. A
-  later step of the same job that prints the CLI's output, such as a `jq`
-  over the JSON report, is matched again. A workflow that accepts losing the
-  job's Go annotations can run `::remove-matcher owner=go::` before the
-  scan. Read annotations as hints, not as findings.
+  registers one by default (owner `go`). In a job that ran it before the
+  CLI, assume that any string from the server or from the state, in text or
+  in `--format json` output, can be printed in a line that matches: the
+  worst case is an error annotation with a message the server chose, which
+  can be attached to an existing file, line and column of the checkout. That
+  is a misleading annotation: it does not change the step's result and is
+  not code execution. The runner counts only a limited number of
+  annotations, but writes every matched line to the log as an error. The
+  guard cannot cover matcher patterns, and the CLI does not remove
+  matchers: a matcher stays registered for the rest of the job, so removing
+  `go` would also drop the job's own Go annotations in later steps. A
+  workflow can run the scan before `actions/setup-go` and similar actions,
+  or in a job of its own, and not print the report to the log again in the
+  same job (write `--format json` to a file). Read annotations as hints, not
+  as findings.
 - **What a script or action copies.** The guard covers what the binary
   writes. A step that copies the CLI's output or a server value into
   `GITHUB_OUTPUT`, `GITHUB_ENV`, `GITHUB_PATH`, `GITHUB_STEP_SUMMARY` or its
-  own log lines has to handle it itself:
-  - A newline or a delimiter in a value written to `GITHUB_ENV` or
-    `GITHUB_OUTPUT` can set another variable. A variable such as `PATH` or
-    `LD_PRELOAD`, like a directory added through `GITHUB_PATH`, changes what
-    later steps run, which is code execution, not an annotation. A
-    server-chosen variable name is as dangerous as a value: the env file
-    command blocks only `NODE_OPTIONS`.
-  - An output used through `${{ }}` in a `run:` script, or in the `script:`
-    of `actions/github-script`, is a script injection sink. Pass it through
-    an `env:` variable instead.
-  - The summary renders markdown: put server text in a code fence longer
-    than any run of backticks in it.
-  - Do not copy text output, which is for people and whose values are not
-    faithful copies (a line-leading `::` is printed `\x3a:`, and values are
-    cut to 80 characters). `--format json` is the machine interface. Its
-    strings decode to the server's strings, except that invalid UTF-8
-    becomes U+FFFD and a string that looks like the API token is replaced by
-    `[api token]`.
-  - The guard protects the JSON document as written, not the decoded
-    strings: one can hold a real newline followed by `::`, a `##[` anywhere,
-    or an escape character. Treat decoded strings as untrusted. Logging
-    functions such as the toolkit's `core.info` and `echo` do not escape
-    them, so escape workflow commands yourself before logging one.
-
-  So write only variable names the wrapper fixed itself, never server text
-  to `GITHUB_ENV` or `GITHUB_PATH`, and prefer values the wrapper maps
-  itself (numbers, a fixed set of words) to copied strings. When a string
-  must go through a heredoc, use a random delimiter, never a fixed one, and
-  refuse a value that contains it, or write the value to a file instead. A
-  multi-line value never goes in as `name=$(...)`.
-
-Other CI systems have equivalent channels, such as the `##vso[` log commands
-of Azure Pipelines and the dotenv report artifacts of GitLab CI; none of
-them is covered.
+  own log lines must treat every such string as untrusted, since the guard
+  does not cover it once it is decoded or copied, and must follow GitHub's
+  security hardening guidance for Actions on script injection, workflow
+  commands and environment files. Text output is for people and its values
+  are not faithful copies (for example, a line-leading `::` is printed
+  `\x3a:`); `--format json` is the machine interface.
 
 The state may hold secrets. StateRadar redacts drift values that are not on
 its disclosure list, and the CLI prints only what the API returns. Note that
@@ -357,10 +319,10 @@ backend, piping `terraform state pull` (or `tofu state pull`) into the
 CLI. Exit code 2 fails the step on drift; use `continue-on-error` or a
 later step reading `--format json` output if drift should only be reported.
 A step that passes CLI output or server values on, to `GITHUB_OUTPUT` or
-`GITHUB_ENV` for example, has to follow the limit on what a script or action
-copies, listed under
-[What the CLI sends and keeps](#what-the-cli-sends-and-keeps), which also
-describes the problem matcher limit.
+`GITHUB_ENV` for example, has to treat them as untrusted, and the output of
+a job that registered problem matchers can carry annotations; both limits
+are described under
+[What the CLI sends and keeps](#what-the-cli-sends-and-keeps).
 
 **GitLab CI.** Store the token as a masked, protected CI/CD variable named
 `STATERADAR_API_TOKEN`, so it is present only on protected branches and
