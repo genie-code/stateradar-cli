@@ -22,7 +22,9 @@ The CLI is published in two ways:
   [releases page](https://github.com/genie-code/stateradar-cli/releases).
 - `go install`, which builds it from source on your machine.
 
-No container image is published.
+No container image is published. In GitHub Actions, the Action in this
+repository installs and checks a release archive for you
+([docs/github-action.md](docs/github-action.md)).
 
 ### Release archive
 
@@ -336,12 +338,17 @@ In any CI system: install a release archive and check it as in
 `terraform state pull` does not fail the pipe by itself; the CLI then reads
 an empty state, refuses it and exits 1, so the job still fails.
 
-**GitHub Actions.** Store the token as a repository or environment secret
-and map it to `STATERADAR_API_TOKEN` in the step's `env`, never into the
-command line. Run the scan after the job has credentials for the state
-backend, piping `terraform state pull` (or `tofu state pull`) into the
-CLI. Exit code 2 fails the step on drift; use `continue-on-error` or a
-later step reading `--format json` output if drift should only be reported.
+**GitHub Actions.** Use the Action in this repository,
+`genie-code/stateradar-cli@vX.Y.Z`: it installs the release archive with the
+checks above and either runs the scan or puts the CLI on `PATH` for a step
+that pipes `terraform state pull` into it. Its inputs, outputs, permissions
+and limits are in [docs/github-action.md](docs/github-action.md), and
+templates for a scan after an apply and a nightly scan are in
+[examples/github-actions](examples/github-actions). Store the token as a
+repository or environment secret and map it to `STATERADAR_API_TOKEN` in the
+step's `env`, never into the command line. Exit code 2 fails the step on
+drift; use `fail-on-drift: 'false'`, `continue-on-error` or a later step
+reading `--format json` output if drift should only be reported.
 A step that passes CLI output or server values on, to `GITHUB_OUTPUT` or
 `GITHUB_ENV` for example, has to treat them as untrusted, and in a job with
 a problem matcher registered while the scan runs the output can act on the
@@ -353,6 +360,9 @@ runner; both limits are described under
 masked in job logs. The job pipes `terraform state pull` into
 `stateradar scan --wait --fail-on-drift`; `allow_failure` with
 `exit_codes: [2]` reports drift without failing the pipeline.
+[docs/gitlab-ci.md](docs/gitlab-ci.md) describes a pipeline that installs
+the CLI with `go install`, and
+[examples/gitlab-ci](examples/gitlab-ci) holds it as a template.
 
 A state encrypted by OpenTofu is refused by the API; pipe
 `tofu state pull`, which decrypts it, into the CLI.

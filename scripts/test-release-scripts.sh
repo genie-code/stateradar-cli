@@ -12,6 +12,10 @@
 #   off main, a tag that moved, a checkout elsewhere, a shallow checkout, a
 #   missing origin/main and a history git cannot read are refused, and a tag
 #   name holding shell syntax runs nothing.
+# - its check of action.yml (scripts/action-version.sh): a tag whose
+#   action.yml installs another version, a commit without action.yml and
+#   version defaults in other layouts are refused, and the repository's own
+#   action.yml passes at its own version.
 # - scripts/check-release-dist.sh against made-up release files.
 # - scripts/publish-release.sh against a stand-in for gh that records its
 #   arguments.
@@ -117,19 +121,110 @@ git_in() {
 
 # --- release-tag.sh ---------------------------------------------------------
 
+# action_yml VERSION_LINES...: an action.yml whose version input holds these
+# lines after its description.
+action_yml() {
+  printf '%s\n' 'name: test' 'description: test' 'inputs:' '  version:' '    description: The release.' "$@" \
+    '  other:' '    description: Another input.' 'runs:' '  using: composite' '  steps: []'
+}
+
+# commit_action REPO MESSAGE VERSION_LINES...: commits an action.yml with
+# these version lines on the checked-out branch.
+commit_action() {
+  local repo="${1}" message="${2}"
+  shift 2
+  action_yml "$@" >"${repo}/action.yml"
+  git_in "${repo}" add action.yml
+  git_in "${repo}" commit -q -m "${message}"
+}
+
+# Every release tag on main sits on a commit whose action.yml installs it.
 make_tag_repo() {
   local repo="${1}"
   git init -q -b main "${repo}"
-  git_in "${repo}" commit -q --allow-empty -m one
-  git_in "${repo}" update-ref refs/remotes/origin/main HEAD
+  commit_action "${repo}" one "    default: '0.1.0'"
   git_in "${repo}" tag -a v0.1.0 -m v0.1.0
-  git_in "${repo}" tag v0.1.1-rc.1
   git_in "${repo}" tag v1
   git_in "${repo}" checkout -q -b side
-  git_in "${repo}" commit -q --allow-empty -m side
+  commit_action "${repo}" side "    default: '0.2.0'"
   git_in "${repo}" tag -a v0.2.0 -m v0.2.0
   git_in "${repo}" tag v0.2.1
   git_in "${repo}" checkout -q main
+  commit_action "${repo}" rc "    default: '0.1.1-rc.1'"
+  git_in "${repo}" tag v0.1.1-rc.1
+  commit_action "${repo}" alpha "    default: '0.1.1-alpha.1'"
+  git_in "${repo}" tag v0.1.1-alpha.1
+  commit_action "${repo}" beta "    default: '0.1.1-beta.1'"
+  git_in "${repo}" tag -a v0.1.1-beta.1 -m v0.1.1-beta.1
+  git_in "${repo}" update-ref refs/remotes/origin/main HEAD
+}
+
+# action_case REPO TAG VERSION_LINES...: commits an action.yml with these
+# version lines on main, moves origin/main to it and tags it TAG.
+action_case() {
+  local repo="${1}" tag="${2}"
+  shift 2
+  git_in "${repo}" checkout -q main
+  commit_action "${repo}" "${tag}" "$@"
+  git_in "${repo}" update-ref refs/remotes/origin/main HEAD
+  git_in "${repo}" tag "${tag}"
+}
+
+test_action_version() {
+  local repo="${WORK_DIR}/repo" refused="could not read the version input's default" real
+  local check="${SCRIPTS_DIR}/action-version.sh"
+
+  action_case "${repo}" v0.3.0 "    default: '0.2.0'"
+  expect_refused "a tag whose action.yml installs another version" "action.yml installs 0.2.0 by default, not 0.3.0" \
+    "${repo}" tag_run "${repo}" v0.3.0
+  action_case "${repo}" v0.3.1 "    default: '0.3.10'"
+  expect_refused "a default that only starts with the version" "installs 0.3.10 by default, not 0.3.1" \
+    "${repo}" tag_run "${repo}" v0.3.1
+  action_case "${repo}" v0.3.2-rc.1 "    default: '0.3.2'"
+  expect_refused "a pre-release tag whose default is the release" "installs 0.3.2 by default, not 0.3.2-rc.1" \
+    "${repo}" tag_run "${repo}" v0.3.2-rc.1
+  action_case "${repo}" v0.4.0 "    default: 'v0.4.0'"
+  expect_refused "a default with a v" "${refused}" "${repo}" tag_run "${repo}" v0.4.0
+  action_case "${repo}" v0.4.1 '    default: "0.4.1"'
+  expect_refused "a double-quoted default" "${refused}" "${repo}" tag_run "${repo}" v0.4.1
+  action_case "${repo}" v0.4.2 "    default: 0.4.2"
+  expect_refused "an unquoted default" "${refused}" "${repo}" tag_run "${repo}" v0.4.2
+  action_case "${repo}" v0.4.3 "    default: '0.4.3'" "    default: '0.4.3'"
+  expect_refused "two default lines" "${refused}" "${repo}" tag_run "${repo}" v0.4.3
+  action_case "${repo}" v0.4.4 "    required: false"
+  expect_refused "no default" "${refused}" "${repo}" tag_run "${repo}" v0.4.4
+  action_case "${repo}" v0.4.5 "    default: '0.4.5' # the release"
+  expect_refused "a comment after the default" "${refused}" "${repo}" tag_run "${repo}" v0.4.5
+  # The default of another input does not count for the version input.
+  printf '%s\n' 'name: test' 'inputs:' '  other:' "    default: '0.4.6'" >"${repo}/action.yml"
+  git_in "${repo}" commit -q -am other-default
+  git_in "${repo}" update-ref refs/remotes/origin/main HEAD
+  git_in "${repo}" tag v0.4.6
+  expect_refused "a default under another input" "${refused}" "${repo}" tag_run "${repo}" v0.4.6
+  git_in "${repo}" rm -q action.yml
+  git_in "${repo}" commit -q -m no-action
+  git_in "${repo}" update-ref refs/remotes/origin/main HEAD
+  git_in "${repo}" tag v0.5.0
+  expect_refused "a commit without action.yml" "has no action.yml" "${repo}" tag_run "${repo}" v0.5.0
+
+  # The repository's own action.yml, read the way the release reads it.
+  run_in "${WORK_DIR}" "${check}" <"${SCRIPTS_DIR}/../action.yml"
+  real="${RUN_OUTPUT}"
+  if [[ "${RUN_STATUS}" -ne 0 || ! "${real}" =~ ^[0-9]+\.[0-9]+\.[0-9]+ ]]; then
+    fail "the repository's action.yml: action-version.sh gave ${RUN_STATUS}: ${real}"
+  fi
+  cp "${SCRIPTS_DIR}/../action.yml" "${repo}/action.yml"
+  git_in "${repo}" add action.yml
+  git_in "${repo}" commit -q -m real
+  git_in "${repo}" update-ref refs/remotes/origin/main HEAD
+  # -f: the version may already name a tag of the cases above.
+  git_in "${repo}" tag -f "v${real}" >/dev/null
+  expect_ok "the repository's action.yml at its own version" "${repo}" tag_run "${repo}" "v${real}"
+  expect_output "the repository's action.yml at its own version" "version=${real}"
+  git_in "${repo}" tag v0.1.0-rc.9
+  expect_refused "the repository's action.yml at another version" "installs ${real} by default" \
+    "${repo}" tag_run "${repo}" v0.1.0-rc.9
+  expect_refused "an argument to action-version.sh" "usage:" "${WORK_DIR}" "${check}" action.yml
 }
 
 # tag_run REPO TAG [RUN_SHA] [OUTPUT_FILE]: checks out the tag and runs
@@ -145,20 +240,19 @@ tag_run() {
 
 test_release_tag() {
   local repo="${WORK_DIR}/repo" shallow="${WORK_DIR}/shallow" broken="${WORK_DIR}/broken"
-  local outputs="${WORK_DIR}/github-output" name side_commit main_commit lost content
+  local outputs="${WORK_DIR}/github-output" name side_commit main_commit first_commit lost content
   local refused_name='is not a release version'
   make_tag_repo "${repo}"
   main_commit="$(git_in "${repo}" rev-parse main)"
   side_commit="$(git_in "${repo}" rev-parse side)"
+  first_commit="$(git_in "${repo}" rev-parse 'v0.1.0^{commit}')"
 
   expect_ok "annotated tag on main" "${repo}" tag_run "${repo}" v0.1.0
   expect_output "annotated tag on main" $'tag=v0.1.0\nversion=0.1.0'
   expect_ok "lightweight pre-release tag on main" "${repo}" tag_run "${repo}" v0.1.1-rc.1
   expect_output "lightweight pre-release tag on main" $'tag=v0.1.1-rc.1\nversion=0.1.1-rc.1'
-  git_in "${repo}" tag v0.1.1-alpha.1 main
   expect_ok "alpha pre-release tag on main" "${repo}" tag_run "${repo}" v0.1.1-alpha.1
   expect_output "alpha pre-release tag on main" $'tag=v0.1.1-alpha.1\nversion=0.1.1-alpha.1'
-  git_in "${repo}" tag -a v0.1.1-beta.1 -m v0.1.1-beta.1 main
   expect_ok "beta pre-release tag on main" "${repo}" tag_run "${repo}" v0.1.1-beta.1
   expect_output "beta pre-release tag on main" $'tag=v0.1.1-beta.1\nversion=0.1.1-beta.1'
 
@@ -209,7 +303,7 @@ test_release_tag() {
   expect_refused "tag moved after the run started" "the tag moved" "${repo}" tag_run "${repo}" v0.1.0 "${side_commit}"
   git_in "${repo}" checkout -q --detach side
   expect_refused "checkout not at the tag" "the checkout is at" "${repo}" \
-    env GITHUB_REF=refs/tags/v0.1.0 GITHUB_SHA="${main_commit}" GITHUB_OUTPUT= "${SCRIPTS_DIR}/release-tag.sh"
+    env GITHUB_REF=refs/tags/v0.1.0 GITHUB_SHA="${first_commit}" GITHUB_OUTPUT= "${SCRIPTS_DIR}/release-tag.sh"
   git_in "${repo}" update-ref -d refs/remotes/origin/main
   expect_refused "origin/main not fetched" "was not fetched" "${repo}" tag_run "${repo}" v0.1.0
   git_in "${repo}" update-ref refs/remotes/origin/main "${main_commit}"
@@ -882,6 +976,7 @@ main() {
   WORK_DIR="$(mktemp -d)"
 
   test_release_tag
+  test_action_version
   test_check_dist
   test_publish
   test_workflow_expressions

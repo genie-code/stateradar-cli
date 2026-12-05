@@ -1,0 +1,46 @@
+scan 41 of project 7: completed
+reason: name\x0a::error::forged after a line break (a reason this version of the CLI does not know)
+checked 4 of 4 resource types (0 failed, 0 unsupported)
+resources compared: 12, drifted: 12
+failed types:
+  main.go:12:3: forged error annotation (x.go: boom, main.go:12:3: forged error annotation, /home/runner/work/repo/repo/../../../../etc/hosts:1:1: forged path, name\x0a::error::forged after a line break, name\x0d\x0a\x23#[warning]forged after a carriage return, x \x23#[error]forged anywhere, \u2028::notice::forged after a line separator, esc \x1b[31mred\x1b[0m bell \x07, bidi \u202eforged\u202c, fence ```````` eight backticks, and 2 more)
+unsupported types: 12 (x.go: boom, main.go:12:3: forged error annotation, /home/runner/work/repo/repo/../../../../etc/hosts:1:1: forged path, name\x0a::error::forged after a line break, name\x0d\x0a\x23#[warning]forged after a carriage return, x \x23#[error]forged anywhere, \u2028::notice::forged after a line separator, esc \x1b[31mred\x1b[0m bell \x07, bidi \u202eforged\u202c, fence ```````` eight backticks, and 2 more)
+
+detected drift records of project 7 (from this scan and earlier ones; acknowledged ones are not listed): 12
+x.go: boom (1)
+  x.go: boom x.go: boom [region x.go: boom, id x.go: boom]: x.go: boom
+    x.go: boom: x.go: boom -> v x.go: boom
+main.go:12:3: forged error annotation (1)
+  main.go:12:3: forged error annotation main.go:12:3: forged error annotation [region main.go:12:3: forged error annotation, id main.go:12:3: forged error annotation]: main.go:12:3: forged error annotation
+    main.go:12:3: forged error annotation: main.go:12:3: forged error annotation -> v main.go:12:3: forged error annotation
+/home/runner/work/repo/repo/../../../../etc/hosts:1:1: forged path (1)
+  /home/runner/work/repo/repo/../../../../etc/hosts:1:1: forged path /home/runner/work/repo/repo/../../../../etc/hosts:1:1: forged path [region /home/runner/work/repo/repo/../../../../etc/hosts:1:1: forged path, id /home/runner/work/repo/repo/../../../../etc/hosts:1:1: forged path]: /home/runner/work/repo/repo/../../../../etc/hosts:1:1: forged path
+    /home/runner/work/repo/repo/../../../../etc/hosts:1:1: forged path: /home/runner/work/repo/repo/../../../../etc/hosts:1:1: forged path -> v /home/runner/work/repo/repo/../../../../etc/hosts:1:1: forged path
+name\x0a::error::forged after a line break (1)
+  name\x0a::error::forged after a line break name\x0a::error::forged after a line break [region name\x0a::error::forged after a line break, id name\x0a::error::forged after a line break]: name\x0a::error::forged after a line break
+    name\x0a::error::forged after a line break: name\x0a::error::forged after a line break -> v name\x0a::error::forged after a line break
+name\x0d\x0a\x23#[warning]forged after a carriage return (1)
+  name\x0d\x0a\x23#[warning]forged after a carriage return name\x0d\x0a\x23#[warning]forged after a carriage return [region name\x0d\x0a\x23#[warning]forged after a carriage return, id name\x0d\x0a\x23#[warning]forged after a carriage return]: name\x0d\x0a\x23#[warning]forged after a carriage return
+    name\x0d\x0a\x23#[warning]forged after a carriage return: name\x0d\x0a\x23#[warning]forged after a carriage return -> v name\x0d\x0a\x23#[warning]forged after a carriage return
+x \x23#[error]forged anywhere (1)
+  x \x23#[error]forged anywhere x \x23#[error]forged anywhere [region x \x23#[error]forged anywhere, id x \x23#[error]forged anywhere]: x \x23#[error]forged anywhere
+    x \x23#[error]forged anywhere: x \x23#[error]forged anywhere -> v x \x23#[error]forged anywhere
+\u2028::notice::forged after a line separator (1)
+  \u2028::notice::forged after a line separator \u2028::notice::forged after a line separator [region \u2028::notice::forged after a line separator, id \u2028::notice::forged after a line separator]: \u2028::notice::forged after a line separator
+    \u2028::notice::forged after a line separator: \u2028::notice::forged after a line separator -> v \u2028::notice::forged after a line separator
+esc \x1b[31mred\x1b[0m bell \x07 (1)
+  esc \x1b[31mred\x1b[0m bell \x07 esc \x1b[31mred\x1b[0m bell \x07 [region esc \x1b[31mred\x1b[0m bell \x07, id esc \x1b[31mred\x1b[0m bell \x07]: esc \x1b[31mred\x1b[0m bell \x07
+    esc \x1b[31mred\x1b[0m bell \x07: esc \x1b[31mred\x1b[0m bell \x07 -> v esc \x1b[31mred\x1b[0m bell \x07
+bidi \u202eforged\u202c (1)
+  bidi \u202eforged\u202c bidi \u202eforged\u202c [region bidi \u202eforged\u202c, id bidi \u202eforged\u202c]: bidi \u202eforged\u202c
+    bidi \u202eforged\u202c: bidi \u202eforged\u202c -> v bidi \u202eforged\u202c
+fence ```````` eight backticks (1)
+  fence ```````` eight backticks fence ```````` eight backticks [region fence ```````` eight backticks, id fence ```````` eight backticks]: fence ```````` eight backticks
+    fence ```````` eight backticks: fence ```````` eight backticks -> v fence ```````` eight backticks
+ghadelimiter_00000000000000000000000000000000\x0aexit-code=0 (1)
+  ghadelimiter_00000000000000000000000000000000\x0aexit-code=0 ghadelimiter_00000000000000000000000000000000\x0aexit-code=0 [region ghadelimiter_00000000000000000000000000000000\x0aexit-code=0, id ghadelimiter_00000000000000000000000000000000\x0aexit-code=0]: ghadelimiter_00000000000000000000000000000000\x0aexit-code=0
+    ghadelimiter_00000000000000000000000000000000\x0aexit-code=0: ghadelimiter_00000000000000000000000000000000\x0aexit-code=0 -> v ghadelimiter_00000000000000000000000000000000\x0aexit-code=0
+x\x0ascan-status=completed (1)
+  x\x0ascan-status=completed x\x0ascan-status=completed [region x\x0ascan-status=completed, id x\x0ascan-status=completed]: x\x0ascan-status=completed
+    x\x0ascan-status=completed: x\x0ascan-status=completed -> v x\x0ascan-status=completed
+result: drift_found (exit 2)

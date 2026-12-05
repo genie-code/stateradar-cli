@@ -1,0 +1,96 @@
+# A composite action that installs the StateRadar CLI from a release of this
+# repository and runs one drift scan with it. docs/github-action.md is its
+# documentation. The install step holds no StateRadar token and nothing from
+# the download runs before the archive matched the release's checksums file
+# and its artifact attestation; only the scan step receives the token.
+# scripts/check-action-metadata.sh pins the shape of this file, and
+# scripts/release-tag.sh refuses a release tag other than the version input's
+# default, so keep that default as a single-quoted value on its own line.
+name: StateRadar drift scan
+description: Install the verified StateRadar CLI and scan a Terraform or OpenTofu state for drift.
+
+inputs:
+  version:
+    description: The CLI release to install, without the v (for example 0.2.0). Defaults to the release this Action was tagged with.
+    default: '0.2.0'
+  install-only:
+    description: "'true' installs and verifies the CLI, adds it to PATH for the later steps of the job and runs no scan; 'false' runs the scan."
+    default: 'false'
+  project-id:
+    description: The StateRadar project to scan. Required unless install-only is 'true'.
+  api-token:
+    description: The project's machine API token, from a secret. Required unless install-only is 'true'; never give it a default.
+  state-file:
+    description: Path of the state file an earlier step wrote (for example with terraform state pull). Required unless install-only is 'true'.
+  api-url:
+    description: The StateRadar address. Empty means the CLI's default, https://app.stateradar.io, or STATERADAR_API_URL when the job sets it.
+  fail-on-drift:
+    description: "'true' fails the step with exit code 2 when the scan found drift; 'false' reports drift and passes."
+    default: 'true'
+  timeout:
+    description: Bound for the whole scan, as a whole number followed by s, m or h (for example 15m).
+    default: '15m'
+
+outputs:
+  cli-version:
+    description: The CLI version that was installed and verified.
+    value: ${{ steps.install.outputs.cli-version }}
+  exit-code:
+    description: The exit code of stateradar scan (0, 1, 2 or 3).
+    value: ${{ steps.scan.outputs.exit-code }}
+  outcome:
+    description: The outcome the CLI reported, one of a fixed list of words, or unknown; empty when no report could be read.
+    value: ${{ steps.scan.outputs.outcome }}
+  scan-id:
+    description: The id of the scan, digits only; empty when no report could be read.
+    value: ${{ steps.scan.outputs.scan-id }}
+  scan-status:
+    description: The scan's status, one of a fixed list of words, or unknown; empty when no report could be read.
+    value: ${{ steps.scan.outputs.scan-status }}
+  drifted-count:
+    description: How many resources the scan found drifted, digits only; empty when not known.
+    value: ${{ steps.scan.outputs.drifted-count }}
+  total-resources:
+    description: How many resources the scan compared, digits only; empty when not known.
+    value: ${{ steps.scan.outputs.total-resources }}
+  findings-total:
+    description: How many detected drift records the project has, digits only; empty when they were not read.
+    value: ${{ steps.scan.outputs.findings-total }}
+  report-file:
+    description: Path of the JSON report the CLI wrote, under RUNNER_TEMP, which the runner empties at the end of the job.
+    value: ${{ steps.scan.outputs.report-file }}
+
+runs:
+  using: composite
+  steps:
+    - name: Install the StateRadar CLI
+      id: install
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        STATERADAR_API_TOKEN: ''
+        INPUT_VERSION: ${{ inputs.version }}
+        INPUT_INSTALL_ONLY: ${{ inputs.install-only }}
+        INPUT_PROJECT_ID: ${{ inputs.project-id }}
+        INPUT_API_TOKEN_SET: ${{ inputs.api-token != '' }}
+        INPUT_STATE_FILE: ${{ inputs.state-file }}
+        INPUT_FAIL_ON_DRIFT: ${{ inputs.fail-on-drift }}
+        INPUT_TIMEOUT: ${{ inputs.timeout }}
+      run: |
+        bash "${GITHUB_ACTION_PATH}/action/install.sh"
+
+    - name: Run the StateRadar drift scan
+      id: scan
+      if: inputs.install-only == 'false'
+      shell: bash
+      env:
+        STATERADAR_API_TOKEN: ${{ inputs.api-token }}
+        INPUT_PROJECT_ID: ${{ inputs.project-id }}
+        INPUT_STATE_FILE: ${{ inputs.state-file }}
+        INPUT_API_URL: ${{ inputs.api-url }}
+        INPUT_FAIL_ON_DRIFT: ${{ inputs.fail-on-drift }}
+        INPUT_TIMEOUT: ${{ inputs.timeout }}
+        STATERADAR_BINARY: ${{ steps.install.outputs.binary }}
+        STATERADAR_BINARY_SHA256: ${{ steps.install.outputs.binary-sha256 }}
+      run: |
+        bash "${GITHUB_ACTION_PATH}/action/scan.sh"

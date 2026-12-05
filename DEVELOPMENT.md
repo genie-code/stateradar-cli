@@ -1,7 +1,7 @@
 # Developing stateradar-cli
 
 For maintainers: building from source, the checks CI runs, the API contract
-the CLI reads, and how a release is cut. Using the CLI is described in
+the CLI reads, the GitHub Action, and how a release is cut. Using the CLI is described in
 [README.md](README.md).
 
 ## Build
@@ -23,9 +23,10 @@ make test           # go test -race -count=1 ./...
 make lint           # golangci-lint, pinned image
 make vuln           # govulncheck, pinned version
 make fmt-check      # gofmt
-make actionlint     # workflow lint and release workflow checks, pinned images
-make shellcheck     # shell scripts, pinned image
-make release-check  # GoReleaser check, snapshot build, release script and tool image tests
+make actionlint     # workflow and example lint, release workflow and action.yml checks, pinned images
+make shellcheck     # shell scripts of scripts/ and action/, pinned image
+make release-check  # GoReleaser check, snapshot build, release script, tool image and Action tests
+make action-check   # the Action's tests alone, against the dist/ of a release-check
 make ci-local       # every CI check, on a clean checkout of HEAD
 ```
 
@@ -36,8 +37,8 @@ the Go toolchain. `lint`, `actionlint`, `shellcheck` and `release-check` need
 Docker: they run pinned images, with
 no network and the sources mounted read-only, so a local run checks with the
 same releases as CI. `actionlint` and `release-check` also need jq and bash
-4.4 or later, and `release-check` needs zip, unzip, tar, sha256sum and git
-2.32 or later besides (its tests set `GIT_CONFIG_GLOBAL`, which git reads
+4.4 or later, and `release-check` needs zip, unzip, tar, sha256sum, od, tr
+and git 2.32 or later besides (its tests set `GIT_CONFIG_GLOBAL`, which git reads
 since 2.32). `make ci-local` needs all of these; before it starts it checks
 the bash version and that each tool is installed, not the git version.
 
@@ -52,7 +53,8 @@ the same change.
 The release workflow, `.github/workflows/release.yml`, runs only for release
 tags, so no CI check runs its steps. What checks it instead: `make actionlint`
 lints it, refuses a `${{ }}` expression in a run script of the workflows
-under `.github/workflows` (`scripts/check-workflow-expressions.sh`, which
+under `.github/workflows`, of `action.yml` and of the example workflows
+(`scripts/check-workflow-expressions.sh`, which
 reads the YAML as text; its header lists forms known not to be read, not a
 complete list), and
 compares the release workflow, as yq parses it, with a reviewed table
@@ -78,8 +80,9 @@ the Docker host's architecture prints the snapshot version
 (`stateradar v0.0.0-snapshot`). That last check is where a mistyped `-X`
 path shows: the snapshot is built without `.git`, so nothing else stamps a
 version. A release build has `.git`, and Go stamps the module version from
-the tag, so there the binary prints the tag even when `-X` missed. Last, it
-runs the release scripts' guard cases.
+the tag, so there the binary prints the tag even when `-X` missed. Then it
+runs the release scripts' guard cases, and last the Action's tests (see
+[The GitHub Action](#the-github-action)).
 
 CI runs on pull requests to `main` and `develop` only. The release workflow
 runs on pushed tags that look like release versions (see
@@ -94,6 +97,56 @@ through a `log` helper, and name the tools they need beyond coreutils in a
 `Requires:` line. `.shellcheckrc` enables every optional check of the pinned
 shellcheck; a line that does not follow one carries a directive with a
 `reason:` comment.
+
+The Action's scripts in `action/` follow the same rules but are written for
+bash 3.2, the bash of the macOS runner images: no associative arrays,
+`mapfile`, `${var,,}`, `${var@Q}`, `inherit_errexit` or `[[ -v`, and no
+expansion of an empty array under `set -u`. Inside a command substitution
+`set -e` is off unless `inherit_errexit` is set, which bash 3.2 lacks, so the
+scripts use a substitution only as a plain assignment, whose exit status
+`set -e` sees, or with its own `||` check.
+`scripts/test-action.sh` looks for a list of bash 4 constructs, which is not
+a proof; no bash 3.2 runs in CI.
+
+## The GitHub Action
+
+`action.yml` is a composite action of two `bash` steps that use no other
+action. Its user documentation is [docs/github-action.md](docs/github-action.md);
+the GitLab job is described in [docs/gitlab-ci.md](docs/gitlab-ci.md).
+
+- `action/inputs.sh` checks the inputs, `action/install.sh` downloads and
+  checks the release archive (install step), `action/scan.sh` runs the scan
+  (scan step), `action/report.sh` turns the JSON report into outputs and a
+  summary with `action/summary.jq`, `action/set-output.sh` writes one output
+  with a random delimiter, and `action/sha256.sh` prints a file's sha256 with
+  `sha256sum` or `shasum`.
+- `examples/github-actions/` and `examples/gitlab-ci/` hold templates. The
+  GitHub ones are linted by `make actionlint`; none is run.
+- `scripts/check-action-metadata.sh` (in `make actionlint`) compares
+  `action.yml`, as yq parses it, with a reviewed table: which step gets the
+  token, the inputs and outputs, the steps' commands. It also refuses an
+  example that uses the Action at another version than the `version`
+  default, passes an input `action.yml` does not declare, or gives
+  `api-token` as anything but a `${{ secrets.NAME }}` expression.
+- `scripts/test-action.sh` (in `make release-check` and `make action-check`)
+  runs the scripts against a stand-in for `gh`, made-up release files and a
+  stand-in binary, installs and runs the snapshot's real linux binary from
+  `dist/` when the machine is linux on amd64 or arm64, runs
+  `check-action-metadata.sh` on changed copies of `action.yml` and the
+  examples, and checks that the `Makefile` runs these checks.
+- The report fixtures in `internal/report/testdata/action/` are written by
+  the CLI's own report writers. `go test ./internal/report` fails when they
+  differ; after a deliberate change of the report, rewrite them with
+  `go test ./internal/report -run TestActionFixtures -update-action-fixtures`
+  and review the diff. The same package pins the report keys and JSON types
+  the Action reads, and `internal/cli` compares the Action's lists of
+  outcomes and scan statuses with the CLI's constants.
+
+The `version` input's default is the CLI release the Action installs. A
+release tag must equal it (`scripts/release-tag.sh` refuses the tag
+otherwise, see [Cutting a release](#cutting-a-release)). Keep it a
+single-quoted value on its own line: `scripts/action-version.sh` reads it as
+text, with bash and git only, and refuses any other layout.
 
 ## The API contract
 
@@ -127,7 +180,12 @@ Release tags are pushed by hand, never by a script or a bot, and only on a
 commit that is on `origin/main`.
 
 1. Merge everything the release needs into `main` through pull requests, so
-   CI ran on it.
+   CI ran on it. One of them sets the `version` default in `action.yml` to
+   the version about to be tagged (`0.2.0` for `v0.2.0`; for a pre-release
+   such as `v0.2.0-rc.1`, `0.2.0-rc.1`), and the version in the `@v` of the
+   example workflows and in `examples/gitlab-ci` to match; `make actionlint`
+   fails until the GitHub examples match. The release workflow refuses a tag
+   whose version differs from that default, and nothing is published.
 2. Tag the commit of `origin/main` and push only that tag:
 
    ```bash
@@ -137,12 +195,30 @@ commit that is on `origin/main`.
    ```
 
    An annotated and a lightweight tag are both accepted. A moving major tag
-   such as `v1` never starts a release.
+   such as `v0` does not match the workflow's tag pattern, so it does not
+   start a release.
 3. Watch the run of the Release workflow for the tag.
 4. When it ended, verify the published files as
    [README.md](README.md#release-archive) describes, on a machine other than
    the one that pushed the tag, and check that `stateradar version` prints
    the tag.
+5. For a release (not a pre-release), move the moving tag `v0` to it, so
+   `genie-code/stateradar-cli@v0` uses it. Only after step 4 passed:
+
+   ```bash
+   git fetch origin --tags
+   git rev-parse 'v0.2.0^{commit}'
+   git tag -f -a v0 -m "v0 -> v0.2.0" 'v0.2.0^{commit}'
+   git push --force origin refs/tags/v0
+   git ls-remote origin refs/tags/v0.2.0 'refs/tags/v0.2.0^{}' refs/tags/v0 'refs/tags/v0^{}'
+   ```
+
+   The last command must show the same commit for `v0.2.0^{}` and `v0^{}`
+   (for a lightweight `v0.2.0`, its own line). `v0` stays on the 0.x line;
+   a `v1` tag starts with a 1.0 release. Moving `v0` on GitHub was not
+   tried, and neither was how the repository's tag ruleset on `v*` treats a
+   forced update of it: if the ruleset refuses it, the push fails and `v0`
+   stays where it was.
 
 ### What the workflow does
 
@@ -151,9 +227,11 @@ commit that is on `origin/main`.
 - `build` (read-only token, no OIDC token) checks out the whole history and
   runs `scripts/release-tag.sh`. The script refuses any tag that is not
   `vX.Y.Z` with an optional `-alpha.N`, `-beta.N` or `-rc.N`, a tag whose
-  commit is not the commit the run was started for (it moved), and a tag
-  whose commit is not on `origin/main`. Refused means the run fails and
-  nothing is published.
+  commit is not the commit the run was started for (it moved), a tag
+  whose commit is not on `origin/main`, and a tag whose version is not the
+  `version` default in that commit's `action.yml` (read by
+  `scripts/action-version.sh`). Refused means the run fails and nothing is
+  published.
 - `build` then runs `make release-dist`: GoReleaser, in its pinned image with
   no network, builds the archives from the tag, refusing a dirty tree or a
   tag that does not name the checked-out commit. The archives and the
@@ -217,7 +295,8 @@ it at a real release.
 
 ### When something goes wrong
 
-Tags are not moved or deleted to repair a release; a fix is a new version.
+Tags are not moved or deleted to repair a release (the moving `v0` aside);
+a fix is a new version.
 
 - **The workflow refused the tag** (not a release version, or not on `main`):
   nothing was published. Fix the commit on `main` and tag a new version.

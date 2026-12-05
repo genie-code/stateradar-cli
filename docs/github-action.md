@@ -1,0 +1,296 @@
+# The GitHub Action
+
+`genie-code/stateradar-cli` is also a GitHub Action (`action.yml` at the root
+of this repository). It installs the CLI from a release of this repository,
+checks the download before anything from it runs, and either runs one drift
+scan or leaves the checked binary on `PATH` for your own steps.
+
+It is a composite action of two `bash` steps and uses no other action. Its
+scripts are in [`action/`](../action).
+
+None of this was tried on a GitHub runner: see [What was tried](#what-was-tried).
+
+## Two ways to use it
+
+**Pipe the state (recommended).** With `install-only: 'true'` the Action
+installs and checks the CLI and adds its directory to `PATH`. Your own step
+then pipes the state into it, so neither the Action nor the CLI writes the
+state to the runner's disk:
+
+```yaml
+- uses: genie-code/stateradar-cli@v0.2.0
+  with:
+    install-only: 'true'
+
+# ... check out, set up Terraform, sign in to the state backend ...
+
+- name: Scan the state
+  env:
+    STATERADAR_API_TOKEN: ${{ secrets.STATERADAR_API_TOKEN }}
+    STATERADAR_PROJECT_ID: ${{ vars.STATERADAR_PROJECT_ID }}
+  run: |
+    set -euo pipefail
+    terraform state pull | stateradar scan --wait --fail-on-drift
+```
+
+**Let the Action scan a file.** Without `install-only`, the Action runs the
+scan itself on a state file an earlier step wrote. That puts the state on the
+runner's disk for as long as the file exists; write it under `RUNNER_TEMP`
+with `umask 077` and remove it in an `if: always()` step, as
+[the nightly example](../examples/github-actions/nightly.yml) does. In
+exchange you get the outputs and the step summary below.
+
+```yaml
+- id: scan
+  uses: genie-code/stateradar-cli@v0.2.0
+  with:
+    project-id: ${{ vars.STATERADAR_PROJECT_ID }}
+    api-token: ${{ secrets.STATERADAR_API_TOKEN }}
+    state-file: ${{ runner.temp }}/terraform.tfstate
+```
+
+Two complete templates are in [`examples/github-actions`](../examples/github-actions):
+a scan after a Terraform apply (piped) and a nightly scan from a schedule
+(state file, reports drift without failing). They are checked with
+actionlint and by this repository's tests, and were not run.
+
+If you use `hashicorp/setup-terraform`, set `terraform_wrapper: false` in
+the job that scans. Its wrapper is on by default and copies the standard
+output of each `terraform` command into step outputs, which for
+`terraform state pull` is the whole state.
+
+## Inputs
+
+| Input | Default | Meaning |
+|-------|---------|---------|
+| `version` | the CLI release this Action tag ships with (`0.2.0` for `v0.2.0`) | The CLI release to install, without the `v`: `X.Y.Z` or `X.Y.Z-alpha.N`, `-beta.N`, `-rc.N`. |
+| `install-only` | `'false'` | `'true'`: install, check, add to `PATH`, no scan. `'false'`: run the scan. |
+| `project-id` | | The project to scan, digits. Required for a scan, refused with `install-only: 'true'`. |
+| `api-token` | | The project's machine API token. Pass it from a secret. Required for a scan, refused with `install-only: 'true'`. |
+| `state-file` | | Path of a regular, readable state file. Required for a scan, refused with `install-only: 'true'`. |
+| `api-url` | | The StateRadar address; empty means the CLI's default or `STATERADAR_API_URL`. |
+| `fail-on-drift` | `'true'` | `'true'` fails the step with exit code 2 when the scan found drift. |
+| `timeout` | `'15m'` | Bound for the whole scan: a whole number and `s`, `m` or `h`, at most five digits. |
+
+GitHub does not enforce `required` for the inputs of a composite action, so
+the Action checks them itself, before anything is downloaded. A scan without
+`state-file`, `project-id` or `api-token` fails the step rather than turning
+into an install that looks like a passed drift check. `state-file` is
+refused when it is empty, is `-`, starts with `-` (write `./-name` for such a
+file), holds a line break, or is not a readable regular file. Error messages
+name the input and do not print its value.
+
+## Outputs
+
+Every output is a value the Action produced or checked itself; no string
+from the server or from the state becomes an output.
+
+| Output | Value |
+|--------|-------|
+| `cli-version` | The installed version (the checked `version` input). |
+| `exit-code` | The exit code of `stateradar scan`: 0, 1, 2 or 3 (see the README's exit codes). |
+| `outcome` | One of `accepted`, `completed`, `partial`, `drift_found`, `incomplete`, `failed`, `cancelled`, `error`, or `unknown` for any other value. |
+| `scan-status` | One of `queued`, `running`, `completed`, `partial`, `failed`, `cancelled`, or `unknown`. |
+| `scan-id` | Digits, at most 20. |
+| `drifted-count`, `total-resources`, `findings-total` | Digits, at most 12 each. |
+| `report-file` | Path of the JSON report (`--format json`), in a directory the Action made under `RUNNER_TEMP` with mode 700. The runner empties `RUNNER_TEMP` at the end of the job. |
+
+When the CLI wrote no report the Action can read (exit code 1 before a scan
+result existed), only `exit-code` and `report-file` are set. A number that is
+missing or not digits leaves its output empty.
+
+The report file holds server and state text as the CLI wrote it. A step that
+reads it has to treat every decoded string as untrusted, as the README's
+"What the CLI sends and keeps" describes.
+
+### Using the outputs in a script
+
+Pass outputs to a `run:` script through `env:` and quote the variable. Do
+not write `${{ steps.scan.outputs.outcome }}` inside the script: the runner
+pastes the value into the script text before the shell reads it. The
+outputs here are words and digits, but the habit keeps a later change from
+turning into script injection:
+
+```yaml
+- name: Report drift
+  env:
+    OUTCOME: ${{ steps.scan.outputs.outcome }}
+    DRIFTED: ${{ steps.scan.outputs.drifted-count }}
+  run: printf 'StateRadar: outcome %s, %s resources drifted\n' "${OUTCOME}" "${DRIFTED}"
+```
+
+The same holds for `actions/github-script`: pass the value through `env:`
+and read `process.env.OUTCOME` in the script, rather than placing an
+expression inside `script:`. GitHub's
+[secure use reference](https://docs.github.com/en/actions/reference/security/secure-use)
+describes the pattern.
+
+## Exit codes in a workflow
+
+The scan step exits with the CLI's exit code, so 1 (an error), 2 (drift,
+with `fail-on-drift: 'true'`) and 3 (the scan failed or was cancelled, or
+ended partial under the gate) fail the step. The outputs and the summary
+are written before it exits. To report drift without failing the job, set
+`fail-on-drift: 'false'`; exit codes 1 and 3 still fail it. To keep the job
+going whatever happens, add `continue-on-error: true` to the step and read
+`steps.<id>.outputs.exit-code` in a later step.
+
+## The step summary
+
+A scan adds a step summary: the exit code, the outcome, the scan's status
+and counts, the resource types that failed or are unsupported, and up to 20
+of the detected drift records with up to 5 changes each, in the report's
+order, and how many it left out. Values from the server and the state are
+cut to 120 characters, control and line-break characters are shown as `\u`
+escapes, and the whole block is in a code fence longer than any run of
+backticks in it, so its text is not rendered as markdown. The summary stays
+well under GitHub's limit of 1 MiB for one step.
+
+## What the install step checks
+
+In this order, in a directory it makes under `RUNNER_TEMP` with mode 700:
+
+1. The inputs, the runner (see [Runners](#runners)) and the tools it needs.
+   Anything unexpected stops the step before anything is downloaded.
+2. `gh release download` fetches the archive for the runner and the
+   release's checksums file, and nothing else.
+3. The archive's sha256 must equal its one line in the checksums file,
+   whose lines must all have the form the release writes.
+4. `gh attestation verify` with `--repo genie-code/stateradar-cli`,
+   `--cert-identity` naming the release workflow at the tag of the version,
+   and `--deny-self-hosted-runners`, as the README's "Release archive"
+   section does by hand.
+5. The archive must hold exactly `LICENSE`, `README.md` and `stateradar`;
+   only `stateradar` is unpacked, by name, and must be a regular file.
+
+A failure at any point stops the step, and the binary has not run. The
+binary's sha256 is passed to the scan step, which checks it again before it
+runs the binary.
+
+What this proves is what the README's "Release archive" section says about
+the same two checks: the archive is the file the release workflow of this
+repository built and attested at that tag, on a GitHub-hosted runner. It does
+not show that the code is safe or free of defects.
+
+What it does not protect against: the steps that run before the Action in
+the same job. They run as the same user and can already change what runs
+here, for example by changing the Action's files on disk, by setting
+`BASH_ENV` or `PATH` through `GITHUB_ENV`, or by replacing the binary after
+it was checked (with `install-only`, the binary later steps find on `PATH`).
+The Action narrows the window for the last one in its own scan step and does
+not defend against the rest; run the scan in a job whose earlier steps you
+trust.
+
+## What each step receives
+
+- **Install step:** `GH_TOKEN` set to the job's `github.token`, for `gh`
+  only, and the inputs except `api-token`; of the token it learns only
+  whether it is set. `STATERADAR_API_TOKEN` is set empty for this step, and
+  the step refuses to run if it holds a value anyway.
+- **Scan step:** `STATERADAR_API_TOKEN` from `api-token`, the inputs it
+  uses, and the binary's path and sha256 from the install step. It runs
+  only when the install step succeeded and `install-only` is `'false'`. The
+  token is passed in the environment, not on the command line, and the
+  Action does not print it.
+
+## Permissions
+
+The install step reads public data of this repository with the job's
+`github.token`: a release (`gh release download`) and the archive's
+attestation (`gh attestation verify`, which reads it from the GitHub API and
+refuses to run without a token). It writes nothing to GitHub, so the token
+needs no write permission. `permissions: contents: read`, as in the
+examples, is meant to be enough. That was not tried on a runner, and neither
+was `permissions: {}`. GitHub's
+[attestations API reference](https://docs.github.com/en/rest/repos/attestations)
+says listing attestations needs read access to the repository and, with a
+fine-grained token, `attestations:read`.
+
+The scan step uses no GitHub permission; it talks to StateRadar with the
+API token.
+
+## Runners
+
+- **Supported:** Linux and macOS, on `X64` and `ARM64` (`RUNNER_OS`,
+  `RUNNER_ARCH`), on github.com. The scripts are written for bash 3.2, the
+  bash of the macOS images.
+- **Refused before any download:** Windows, any other OS or architecture,
+  and GitHub Enterprise Server (`GITHUB_SERVER_URL` other than
+  `https://github.com`).
+- **Self-hosted runners** need `bash`, `gh`, `jq` 1.6 or later, `tar` with
+  gzip, `sha256sum` or `shasum`, `od`, `tr`, `wc`, `mktemp`, `sort` and `ls`.
+  None was tried.
+
+## Problem matchers
+
+The CLI's output can reach the runner's problem matchers, and the Action
+does not change that. In a job where any problem matcher is registered while
+the scan runs, assume that any string from the server or from the state, in
+the report or in the progress and error lines on standard error, can be
+printed in a line that matches. The runner can then create an annotation with
+a message the server chose and perform filesystem operations on a path the
+server chose; the README's "What the CLI sends and keeps" describes what is
+known, from the runner's source, and that list is not complete.
+
+- The Action writes the report to a file, which the matchers do not read,
+  but the CLI's standard error still goes to the log, so this does not
+  remove the exposure.
+- The Action does not remove matchers. A matcher stays registered for the
+  rest of the job, and removing one also drops the job's own annotations
+  from it in later steps.
+- The reliable mitigation is to scan in a job with no problem matcher
+  registered while the scan runs. A matcher registered by an earlier step,
+  by an action's `pre` step, or by the same step can apply. For example,
+  `actions/setup-go` registers one (owner `go`) on every run. Check the
+  setup actions of the scanning job.
+- Where that is not possible, the workflow can run
+  `echo "::remove-matcher owner=<owner>::"` for each owner after the last
+  step that registers it and before the scan, at the cost above.
+
+### Installing with `go install` instead
+
+The Action installs a release archive and needs no Go toolchain. A workflow
+that installs the CLI with `go install` (the README's other install path)
+needs `actions/setup-go` first, and setup-go registers the `go` matcher, so
+the scan then runs with a matcher registered. Such a workflow can build the
+binary in another job and pass it on as an artifact, or remove the matcher
+as above. A binary from `go install` is not attested.
+
+## Pinning a version
+
+Pin a full release tag, such as `genie-code/stateradar-cli@v0.2.0`. The tag
+fixes both the Action's scripts and, through the `version` default, the CLI
+it installs.
+
+For convenience a moving tag `v0` points at the latest `0.x` release. It is
+moved by hand after each release is published and checked, so it can lag
+behind the newest release, and following it means taking new Action code
+without a review on your side. A `v1` tag does not exist; one may follow
+after a 1.0 release.
+
+Setting `version` to an older or newer CLI release installs that release
+with the same checks. The Action's tests use made-up releases and a local
+build of the CLI; no published release was tried with it.
+
+## What was tried
+
+Tried, on a Linux machine and not on a runner:
+
+- The Action's scripts against a stand-in for `gh`, made-up release files
+  built with `tar` and `sha256sum`, a stand-in binary that prints report
+  fixtures written by the CLI's own JSON writer, and files standing in for
+  `GITHUB_OUTPUT`, `GITHUB_ENV`, `GITHUB_PATH` and `GITHUB_STEP_SUMMARY`,
+  read with a model of the runner's parsing of them
+  (`scripts/test-action.sh`).
+- An install of a locally built release archive of the CLI through the
+  same scripts, and a run of that real binary through the scan step.
+- `action.yml` and the examples with actionlint, and the shape of
+  `action.yml` with a structural check.
+
+Not tried: any GitHub runner, hosted or self-hosted; macOS and bash 3.2 (the
+scripts avoid the bash 4 features that a test looks for, which is not a
+proof); `jq` older than the one on the test machine; the real
+`gh release download` and `gh attestation verify` from a runner, and the
+token permissions they need; how the runner handles the outputs of a
+composite action whose step failed; GitHub Enterprise Server; the moving
+`v0` tag.

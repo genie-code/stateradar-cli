@@ -18,7 +18,8 @@
 #
 # Requires: bash 4.4+, git, go, make, docker (daemon running), awk, sed,
 # sort, cut, paste, mktemp, jq (make actionlint and release-check), and for
-# make release-check tar, zip, unzip and sha256sum.
+# make release-check tar, zip, unzip, sha256sum, od and tr (the latter two
+# for the Action's tests).
 set -euo pipefail
 
 # Checked first, in syntax bash 3.2 (the macOS default) still parses, so an
@@ -63,7 +64,7 @@ cleanup() {
 
 check_prerequisites() {
   local tool
-  for tool in git go make docker awk sed sort cut paste mktemp jq tar zip unzip sha256sum; do
+  for tool in git go make docker awk sed sort cut paste mktemp jq tar zip unzip sha256sum od tr; do
     command -v "${tool}" >/dev/null || die "${tool} is required"
   done
   docker info --format '{{.ServerVersion}}' >/dev/null || die "the docker daemon is not reachable"

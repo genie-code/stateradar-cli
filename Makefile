@@ -1,4 +1,4 @@
-.PHONY: build test lint vuln fmt-check actionlint shellcheck release-check release-dist ci-local clean
+.PHONY: build test lint vuln fmt-check actionlint shellcheck release-check action-check release-dist ci-local clean
 
 # Every tool image is named once, by version tag, in tools/Dockerfile, which
 # Dependabot reads (it does not read a Makefile). tool_image takes the stage
@@ -75,12 +75,17 @@ fmt-check:
 # of the tree, and a symlink inside .github pointing outside it dangles in the
 # container instead of exposing the host file. actionlint accepts a directory
 # as a repository only when a .git entry sits beside .github, so an empty
-# tmpfs stands in for the real one. check-workflow-expressions.sh then
-# refuses any ${{ }} expression in a run script of a workflow (.yml or .yaml),
-# which actionlint flags only for values it knows to be untrusted, and
-# check-release-workflow.sh pins the shape of the release workflow (trigger,
-# permissions, steps) with the pinned yq. Both read only workflow files, so
-# they run here with the other workflow checks.
+# tmpfs stands in for the real one. A second run lints the example workflows
+# of examples/github-actions, mounted the same way.
+# check-workflow-expressions.sh then refuses any ${{ }} expression in a run
+# script of a workflow (.yml or .yaml), of the action's action.yml and of the
+# examples, which actionlint flags only for values it knows to be untrusted
+# (and it does not lint action.yml), check-release-workflow.sh pins the shape
+# of the release workflow (trigger, permissions, steps) and
+# check-action-metadata.sh the shape of action.yml and how the examples use
+# it, both with the pinned yq. They read only workflow and action files, so
+# they run here with the other workflow checks. The shell, not make, expands
+# the globs of the examples.
 ACTIONLINT_IMAGE := $(call tool_image,actionlint)
 YQ_IMAGE := $(call tool_image,yq)
 
@@ -94,12 +99,23 @@ actionlint:
 		--mount type=bind,source=./.github,target=/repo/.github,readonly \
 		--mount type=tmpfs,target=/repo/.git \
 		$(ACTIONLINT_IMAGE) -color
-	./scripts/check-workflow-expressions.sh $(wildcard .github/workflows/*.yml .github/workflows/*.yaml)
+	@if [ -L examples ] || [ -L examples/github-actions ] || [ ! -d examples/github-actions ]; then \
+		echo "make actionlint: examples/github-actions must be a directory, not missing or a symlink" >&2; \
+		exit 1; \
+	fi
+	docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges \
+		--user "$$(id -u):$$(id -g)" --workdir /repo \
+		--mount type=bind,source=./.github,target=/repo/.github,readonly \
+		--mount type=bind,source=./examples/github-actions,target=/repo/examples/github-actions,readonly \
+		--mount type=tmpfs,target=/repo/.git \
+		$(ACTIONLINT_IMAGE) -color examples/github-actions/*.yml
+	./scripts/check-workflow-expressions.sh $(wildcard .github/workflows/*.yml .github/workflows/*.yaml) action.yml examples/github-actions/*.yml
 	./scripts/check-release-workflow.sh .github/workflows/release.yml $(YQ_IMAGE)
+	./scripts/check-action-metadata.sh action.yml $(YQ_IMAGE) examples/github-actions/*.yml
 
-# The pinned release image. It sees only scripts/ and .shellcheckrc, each
-# read-only, and --rcfile keeps a .shellcheckrc deeper in the tree from
-# replacing the reviewed one. shellcheck only prints a message when it cannot
+# The pinned release image. It sees only scripts/, action/ (the Action's
+# scripts) and .shellcheckrc, each read-only, and --rcfile keeps a
+# .shellcheckrc deeper in the tree from replacing the reviewed one. shellcheck only prints a message when it cannot
 # read --rcfile and then passes with every optional check off, so the recipe
 # refuses first. The shell, not make, expands the glob.
 SHELLCHECK_IMAGE := $(call tool_image,shellcheck)
@@ -109,15 +125,18 @@ shellcheck:
 		echo "make shellcheck: .shellcheckrc must be a readable regular file, not missing or a symlink" >&2; \
 		exit 1; \
 	fi
-	@if [ -L scripts ] || [ ! -d scripts ]; then \
-		echo "make shellcheck: scripts must be a directory, not missing or a symlink" >&2; \
-		exit 1; \
-	fi
+	@for dir in scripts action; do \
+		if [ -L "$${dir}" ] || [ ! -d "$${dir}" ]; then \
+			echo "make shellcheck: $${dir} must be a directory, not missing or a symlink" >&2; \
+			exit 1; \
+		fi; \
+	done
 	docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges \
 		--user "$$(id -u):$$(id -g)" --workdir /mnt \
 		--mount type=bind,source=./scripts,target=/mnt/scripts,readonly \
+		--mount type=bind,source=./action,target=/mnt/action,readonly \
 		--mount type=bind,source=./.shellcheckrc,target=/mnt/.shellcheckrc,readonly \
-		$(SHELLCHECK_IMAGE) --rcfile=.shellcheckrc scripts/*.sh
+		$(SHELLCHECK_IMAGE) --rcfile=.shellcheckrc scripts/*.sh action/*.sh
 
 # GoReleaser builds the release archives from .goreleaser.yaml, in its pinned
 # release image, with no network, no capabilities and the caller's uid; on
@@ -125,9 +144,9 @@ shellcheck:
 # and builds a snapshot from the Go sources, LICENSE and README.md alone,
 # read-only and without .git, then checks the archive and checksums names,
 # what the archives hold, and that the binary prints the snapshot version,
-# and last tests the guards of the release scripts against cases they must
-# pass and cases they must refuse. RELEASE_SNAPSHOT_VERSION must equal
-# snapshot.version_template.
+# tests the guards of the release scripts against cases they must pass and
+# cases they must refuse, and last runs the Action's tests (action-check).
+# RELEASE_SNAPSHOT_VERSION must equal snapshot.version_template.
 GORELEASER_IMAGE := $(call tool_image,goreleaser)
 RELEASE_SNAPSHOT_VERSION := 0.0.0-snapshot
 RELEASE_CHECK_SOURCES := .goreleaser.yaml go.mod LICENSE README.md cmd internal
@@ -164,6 +183,20 @@ release-check:
 	./scripts/check-release-binary.sh dist $(RELEASE_SNAPSHOT_VERSION) $(GORELEASER_IMAGE)
 	./scripts/test-release-scripts.sh dist $(RELEASE_SNAPSHOT_VERSION) $(GORELEASER_IMAGE) $(YQ_IMAGE)
 	./scripts/test-tool-images.sh
+	./scripts/test-action.sh dist $(RELEASE_SNAPSHOT_VERSION) $(YQ_IMAGE)
+
+# The Action's tests (scripts/test-action.sh): its scripts in action/ against
+# a stand-in for gh, made-up release files, a stand-in binary and the report
+# fixtures of internal/report/testdata/action, an install and a run of the
+# snapshot's real linux binary from dist/, and the action.yml check. make
+# release-check builds dist/ and then runs them; on its own this target needs
+# that build.
+action-check:
+	@if [ -L dist ] || [ ! -d dist ]; then \
+		echo "make action-check: dist/ is missing; make release-check builds it and runs these tests too" >&2; \
+		exit 1; \
+	fi
+	./scripts/test-action.sh dist $(RELEASE_SNAPSHOT_VERSION) $(YQ_IMAGE)
 
 # The release build, meant for .github/workflows/release.yml, which runs it
 # after scripts/release-tag.sh accepted RELEASE_TAG. GoReleaser refuses a

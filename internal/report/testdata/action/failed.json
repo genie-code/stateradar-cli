@@ -1,0 +1,28 @@
+{
+  "scan": {
+    "id": 41,
+    "project_id": 7,
+    "status": "failed",
+    "status_reason": "interrupted",
+    "total_resources": 12,
+    "drifted_count": 0,
+    "records_new": null,
+    "records_resolved": null,
+    "coverage": {
+      "types_total": 4,
+      "types_checked": 4,
+      "types_failed": 0,
+      "types_unsupported": 0,
+      "data_sources_skipped": null
+    },
+    "failed_types": [],
+    "unsupported_types": null,
+    "duration_ms": null,
+    "started_at": null,
+    "finished_at": null
+  },
+  "waited": true,
+  "findings": null,
+  "exit_code": 3,
+  "outcome": "failed"
+}
