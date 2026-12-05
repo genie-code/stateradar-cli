@@ -273,11 +273,14 @@ that guard, and neither was tried on a runner:
   registers one by default (owner `go`). In a job where one is registered,
   assume that any string from the server or from the state, in the report
   or in the progress and error lines on standard error, can be printed in a
-  line that matches. The runner then takes a file name from the line and
-  tests whether that path exists, so assume it looks up a path the server
-  chose (on a Windows runner, possibly a network path), and it can attach an
-  error annotation with a message the server chose to an existing file,
-  line and column of a checkout of the repository. An annotation does not
+  line that matches. The runner then creates an annotation with a message
+  the server chose, whether or not the file the line names exists, and
+  attaches it to that file, line and column when the file exists in a
+  checkout of the repository. To decide that, it takes the file name from
+  the line and performs filesystem lookups on a path the server chose. On a
+  Windows runner that path can be a network path, which makes the runner
+  contact a host the server named and may send it the runner account's
+  authentication. None of this was tried on a runner. An annotation does not
   change the step's result and is not code execution. The runner counts only
   a limited number of annotations, but can write every matched line to the
   log as an error. The guard cannot cover matcher patterns, and the CLI does
@@ -286,19 +289,22 @@ that guard, and neither was tried on a runner:
   steps. The reliable mitigation is to run the scan in a job that registers
   no problem matchers, since a matcher registered by any step of a job,
   including an action's `pre` step, can apply to it. Where that is not
-  possible, `::remove-matcher owner=go::` before the scan is the workflow's
-  choice, at the cost described above. Read annotations as hints, not as
-  findings.
+  possible, the workflow can run `::remove-matcher owner=go::` (and the
+  same for every other owner it registers) after the last step that
+  registers the matcher and before the scan, at the cost described above.
+  Read annotations as hints, not as findings.
 - **What a script or action copies.** The guard covers what the binary
   writes. A step that copies the CLI's output or a server value into
   `GITHUB_OUTPUT`, `GITHUB_ENV`, `GITHUB_PATH`, `GITHUB_STEP_SUMMARY` or its
   own log lines must treat every such string as untrusted, since the guard
   does not cover it once it is decoded or copied, and must follow GitHub's
-  guidance on script injection (secure use reference) and on workflow
-  commands and environment files (workflow commands reference). Text output
-  is for people and its values are not faithful copies (for example, a
-  line-leading `::` is printed `\x3a:`); `--format json` is the machine
-  interface.
+  guidance on script injection
+  ([secure use reference](https://docs.github.com/en/actions/reference/security/secure-use))
+  and on environment files and multiline values
+  ([workflow commands reference](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-commands)).
+  Text output is for people and its values are not faithful copies (for
+  example, a line-leading `::` is printed `\x3a:`); `--format json` is the
+  machine interface.
 
 The state may hold secrets. StateRadar redacts drift values that are not on
 its disclosure list, and the CLI prints only what the API returns. Note that
