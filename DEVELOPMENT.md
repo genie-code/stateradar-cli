@@ -248,22 +248,23 @@ Tags are not moved or deleted to repair a release; a fix is a new version.
 GoReleaser (`GORELEASER_IMAGE`) and the other tool images are pinned by
 version tag in `tools/Dockerfile`, which nothing builds. The `Makefile` reads
 each image from the `FROM` line named after its tool (`tool_image`: exactly
-one line that starts with `FROM` and ends with `AS` and the tool's name, which
-must read `FROM repository:tag AS name`, or make stops; a line in another
-case or an indented one is not read; `make release-check` runs
-`scripts/test-tool-images.sh` on these rules, which tests samples of input,
-not every line). Dependabot reads Dockerfiles and not a `Makefile`, which is
-why the pins are there. It is expected to update the tags in its monthly
-grouped pull request (untried until its first one), with a cooldown of 7 days
-after Docker Hub last saw the tag pushed; for an image on another registry
-the cooldown is not expected to apply, as a review read in Dependabot's
-source (untried; all five images are on Docker Hub today). A tag on a registry
-can be pushed again, so
+one line that starts with `FROM` and a space or a tab and has `AS` and the
+tool's name as its last two words, which must read `FROM repository:tag AS
+name`, or make stops; a line in another case or an indented one is not read;
+`make release-check` runs `scripts/test-tool-images.sh` on these rules, which
+tries samples of input and, at each place in the tag and the name, every
+printable ASCII character that the rule does not allow there). Dependabot
+reads Dockerfiles and not a `Makefile`, which is why the pins are there. It is
+expected to update the tags in its monthly grouped pull request (untried until
+its first one), with a cooldown of 7 days after Docker Hub last saw the tag
+pushed. Dependabot's own documentation for Docker (`docker/README.md` in
+dependabot-core) says that for an image on another registry it finds no
+publication date and allows the update, so no cooldown applies there (all five
+images are on Docker Hub today). A tag on a registry can be pushed again, so
 an image can change without a change here, and the attestation of a release
 records the commit it was built from, not the image that built it. The
 actions in the workflows are pinned by version tag and updated by Dependabot
-too.
-Among the pins it does not read, and which are updated by hand, are the
+too. Among the pins it does not read, and which are updated by hand, are the
 `govulncheck` version (`GOVULNCHECK_VERSION` in the `Makefile`), the Go
 version of the CI jobs (`go-version` in `.github/workflows/ci.yml`) and the
 runner label (`runs-on`).

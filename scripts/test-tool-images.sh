@@ -80,8 +80,9 @@ write_dockerfile() {
 }
 
 # probe runs make on the scratch copy and prints the five images on one
-# line. Make's own flags are dropped, as scripts/ci-local.sh does, so a run
-# of make with -w or --trace does not change what is printed.
+# line. Make's own flags are dropped as scripts/ci-local.sh does (this also
+# drops MAKELEVEL), so a run of make with -w or --trace does not change what
+# is printed.
 probe() {
   PROBE_RC=0
   PROBE_OUT="$(env -u MAKEFLAGS -u GNUMAKEFLAGS -u MAKEFILES -u MAKELEVEL -u .SHELLFLAGS \
@@ -124,6 +125,24 @@ refuse() {
   fi
 }
 
+# refuse_characters PLACE ALLOWED_REGEX TEMPLATE: for every printable ASCII
+# character except a blank that the regex does not allow, the template (with
+# CHAR for the character) is a line the rule must refuse. The named cases
+# above are the readable ones; this closes the rest of the set, so a character
+# class that gains one more character is caught.
+refuse_characters() {
+  local place="${1}" allowed="${2}" template="${3}" code hex char line
+  for ((code = 33; code <= 126; code++)); do
+    printf -v hex '%02x' "${code}"
+    printf -v char '%b' "\\x${hex}"
+    if [[ "${char}" =~ ${allowed} ]]; then
+      continue
+    fi
+    line="${template%%CHAR*}${char}${template#*CHAR}"
+    refuse "character 0x${hex} ${place}" "${line}"
+  done
+}
+
 main() {
   local stage lines value
   [[ -f Makefile && -f tools/Dockerfile ]] || die "run from the repository root, with Makefile and tools/Dockerfile"
@@ -140,7 +159,7 @@ main() {
   accept "a registry in the name" "ghcr.io/org/yq:1.2.3" "FROM ghcr.io/org/yq:1.2.3 AS yq"
   accept "a one character tag" "mikefarah/yq:4" "FROM mikefarah/yq:4 AS yq"
   accept "a tag with a v and one digit" "mikefarah/yq:v4" "FROM mikefarah/yq:v4 AS yq"
-  accept "a tag with letters and dashes after the digit" "mikefarah/yq:4.54.3-rc.1_Alpine" "FROM mikefarah/yq:4.54.3-rc.1_Alpine AS yq"
+  accept "a tag with letters, dashes, dots and underscores after the digit" "mikefarah/yq:4.54.3-rc.1_Alpine" "FROM mikefarah/yq:4.54.3-rc.1_Alpine AS yq"
   accept "tabs between the fields" "mikefarah/yq:4.54.3" $'FROM\tmikefarah/yq:4.54.3\tAS\tyq'
   accept "a comment and a blank line around it" "mikefarah/yq:4.54.3" \
     "# FROM evil/yq:9 AS yq" "" "FROM mikefarah/yq:4.54.3 AS yq" ""
@@ -151,11 +170,18 @@ main() {
   refuse "a valid line and a platform line" "FROM mikefarah/yq:4.54.3 AS yq" "FROM --platform=linux/amd64 mikefarah/yq:4.54.3 AS yq"
   refuse "a valid line and one with a semicolon" "FROM mikefarah/yq:4.54.3 AS yq" "FROM mikefarah/yq:4.54.4;id AS yq"
   refuse "only a semicolon in the tag" "FROM mikefarah/yq:4.54.3;id AS yq"
-  # The metacharacters below sit after a valid first character, so each case
-  # pins the character class of the tag or of the name, not the first-character
-  # rule.
+  # The tag and the name are also tried with every printable character
+  # outside what the rule allows there (the loops below), so a widened
+  # character class fails whichever single character it adds. The named
+  # cases that follow show the dangerous ones by name; those whose
+  # metacharacter comes first in the tag pin the first-character rule.
   # shellcheck disable=SC2016 # reason: the lines hold shell syntax that must stay literal
   {
+    refuse "a command substitution at the start of the tag" 'FROM mikefarah/yq:$(id) AS yq'
+    refuse "a backtick at the start of the tag" 'FROM mikefarah/yq:`id` AS yq'
+    refuse "a variable at the start of the tag" 'FROM mikefarah/yq:$x AS yq'
+    refuse "a variable after a valid tag start" 'FROM mikefarah/yq:4.54.3$x AS yq'
+    refuse "a name that ends in a digit and has no tag" 'FROM mikefarah/yq4 AS yq'
     refuse "a command substitution after a valid tag start" 'FROM mikefarah/yq:4.54.3$(id) AS yq'
     refuse "a backtick after a valid tag start" 'FROM mikefarah/yq:4.54.3`id` AS yq'
     refuse "a pipe after a valid tag start" 'FROM mikefarah/yq:4.54.3|id AS yq'
@@ -188,6 +214,13 @@ main() {
   refuse "a field after the stage name" "FROM mikefarah/yq:4.54.3 AS yq extra"
   refuse "a field between the image and AS" "FROM mikefarah/yq:4.54.3 extra AS yq"
   refuse "a stage name that only starts like the stage" "FROM mikefarah/yq:4.54.3 AS yq-old"
+
+  # CHAR marks where the character goes. The first-character class of the tag
+  # is v or a digit, of the name a lower case letter or a digit.
+  refuse_characters "after a valid tag start" '^[A-Za-z0-9._-]$' 'FROM mikefarah/yq:4.54.3CHAR AS yq'
+  refuse_characters "as the first character of the tag" '^[v0-9]$' 'FROM mikefarah/yq:CHAR4.54.3 AS yq'
+  refuse_characters "inside the name" '^[a-z0-9._/-]$' 'FROM mikefarah/yCHARq:4.54.3 AS yq'
+  refuse_characters "as the first character of the name" '^[a-z0-9]$' 'FROM CHARmikefarah/yq:4.54.3 AS yq'
 
   # Every stage the Makefile asks for must exist in the fixture, and a
   # missing one must stop make by naming that stage.
