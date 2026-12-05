@@ -3,9 +3,10 @@
 # SPDX-License-Identifier: Apache-2.0
 #
 # Tests the rules by which the Makefile takes a tool image from
-# tools/Dockerfile (tool_image): exactly one line that starts with FROM and
-# ends with AS and the stage name, reading FROM repository:tag AS stage with
-# a tag that starts with a digit or a v and a digit. Each case writes a
+# tools/Dockerfile (tool_image): exactly one line that starts with FROM and a
+# space or a tab and has AS and the stage name as its last two words, reading
+# FROM repository:tag AS stage with a tag that starts with a digit or a v and
+# a digit. Each case writes a
 # Dockerfile of its own into a scratch copy of the Makefile and runs make on
 # it: an accepting case must resolve all five image variables to the values
 # the case holds, a refusing case must make make stop with the message that
@@ -217,10 +218,13 @@ main() {
 
   # CHAR marks where the character goes. The first-character class of the tag
   # is v or a digit, of the name a lower case letter or a digit.
-  refuse_characters "after a valid tag start" '^[A-Za-z0-9._-]$' 'FROM mikefarah/yq:4.54.3CHAR AS yq'
-  refuse_characters "as the first character of the tag" '^[v0-9]$' 'FROM mikefarah/yq:CHAR4.54.3 AS yq'
-  refuse_characters "inside the name" '^[a-z0-9._/-]$' 'FROM mikefarah/yCHARq:4.54.3 AS yq'
   refuse_characters "as the first character of the name" '^[a-z0-9]$' 'FROM CHARmikefarah/yq:4.54.3 AS yq'
+  refuse_characters "inside the name" '^[a-z0-9._/-]$' 'FROM mikefarah/yCHARq:4.54.3 AS yq'
+  refuse_characters "at the end of the name" '^[a-z0-9._/-]$' 'FROM mikefarah/yqCHAR:4.54.3 AS yq'
+  refuse_characters "in place of the colon" '^:$' 'FROM mikefarah/yqCHAR4.54.3 AS yq'
+  refuse_characters "as the first character of the tag" '^[v0-9]$' 'FROM mikefarah/yq:CHAR4.54.3 AS yq'
+  refuse_characters "after the v of the tag" '^[0-9]$' 'FROM mikefarah/yq:vCHAR4.54.3 AS yq'
+  refuse_characters "after a valid tag start" '^[A-Za-z0-9._-]$' 'FROM mikefarah/yq:4.54.3CHAR AS yq'
 
   # Every stage the Makefile asks for must exist in the fixture, and a
   # missing one must stop make by naming that stage.

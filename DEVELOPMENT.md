@@ -252,8 +252,10 @@ one line that starts with `FROM` and a space or a tab and has `AS` and the
 tool's name as its last two words, which must read `FROM repository:tag AS
 name`, or make stops; a line in another case or an indented one is not read;
 `make release-check` runs `scripts/test-tool-images.sh` on these rules, which
-tries samples of input and, at each place in the tag and the name, every
-printable ASCII character that the rule does not allow there). Dependabot
+tries samples of input and, at seven places (the first character, the
+inside and the end of the name, the colon, the first character of the tag,
+the place after a `v` and the end of the tag), every printable ASCII
+character that the rule does not allow there). Dependabot
 reads Dockerfiles and not a `Makefile`, which is why the pins are there. It is
 expected to update the tags in its monthly grouped pull request (untried until
 its first one), with a cooldown of 7 days after Docker Hub last saw the tag
