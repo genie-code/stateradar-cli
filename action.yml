@@ -36,13 +36,13 @@ outputs:
     description: The CLI version that was installed and verified.
     value: ${{ steps.install.outputs.cli-version }}
   exit-code:
-    description: The exit code of stateradar scan (0, 1, 2 or 3).
+    description: The exit code of stateradar scan, 0 to 3 when the CLI finished; another value, such as 126, 127 or 128 plus a signal number, means it did not.
     value: ${{ steps.scan.outputs.exit-code }}
   outcome:
     description: The outcome the CLI reported, one of a fixed list of words, or unknown; empty when no report could be read.
     value: ${{ steps.scan.outputs.outcome }}
   scan-id:
-    description: The id of the scan, digits only; empty when no report could be read.
+    description: The id of the scan, digits only, at most 15; empty when no report could be read or the id is longer.
     value: ${{ steps.scan.outputs.scan-id }}
   scan-status:
     description: The scan's status, one of a fixed list of words, or unknown; empty when no report could be read.

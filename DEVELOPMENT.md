@@ -128,6 +128,10 @@ the GitLab job is described in [docs/gitlab-ci.md](docs/gitlab-ci.md).
   example that uses the Action at another version than the `version`
   default, passes an input `action.yml` does not declare, or gives
   `api-token` as anything but a `${{ secrets.NAME }}` expression.
+- `scripts/check-version-references.sh` (in `make actionlint`) refuses a
+  `genie-code/stateradar-cli@vX.Y.Z` in `README.md` or `docs/` and a
+  `STATERADAR_CLI_VERSION` in the GitLab template that is not the `version`
+  default.
 - `scripts/test-action.sh` (in `make release-check` and `make action-check`)
   runs the scripts against a stand-in for `gh`, made-up release files and a
   stand-in binary, installs and runs the snapshot's real linux binary from
@@ -180,12 +184,21 @@ Release tags are pushed by hand, never by a script or a bot, and only on a
 commit that is on `origin/main`.
 
 1. Merge everything the release needs into `main` through pull requests, so
-   CI ran on it. One of them sets the `version` default in `action.yml` to
-   the version about to be tagged (`0.2.0` for `v0.2.0`; for a pre-release
-   such as `v0.2.0-rc.1`, `0.2.0-rc.1`), and the version in the `@v` of the
-   example workflows and in `examples/gitlab-ci` to match; `make actionlint`
-   fails until the GitHub examples match. The release workflow refuses a tag
-   whose version differs from that default, and nothing is published.
+   CI ran on it. One of them sets the version about to be tagged in every
+   file that names it:
+   - the `version` default in `action.yml` (`0.2.0` for `v0.2.0`; for a
+     pre-release such as `v0.2.0-rc.1`, `0.2.0-rc.1`);
+   - `genie-code/stateradar-cli@v<version>` in
+     `examples/github-actions/*.yml` and in `docs/github-action.md` (and in
+     `README.md` and any other file under `docs/`, should one name a
+     version there);
+   - `STATERADAR_CLI_VERSION` in `examples/gitlab-ci/stateradar.gitlab-ci.yml`.
+
+   `make actionlint` fails until these match the default
+   (`scripts/check-action-metadata.sh` for the GitHub examples,
+   `scripts/check-version-references.sh` for the rest). The release workflow
+   refuses a tag whose version differs from that default, and nothing is
+   published.
 2. Tag the commit of `origin/main` and push only that tag:
 
    ```bash
@@ -301,6 +314,10 @@ a fix is a new version.
 - **The workflow refused the tag** (not a release version, or not on `main`):
   nothing was published. Fix the commit on `main` and tag a new version.
   The refused tag can be deleted by hand, since no release used it.
+- **The workflow refused the tag because `action.yml` installs another
+  version** (its `version` default differs from the tag): nothing was
+  released. Delete the refused tag by hand, merge the pull request that sets
+  the default (step 1), and tag the commit that holds it.
 - **A step failed for a passing reason** (a runner, network or API error):
   re-run the failed jobs. When only `publish` failed, that re-runs `publish`
   alone, which downloads the files `build` uploaded as a workflow artifact;
@@ -347,8 +364,11 @@ records the commit it was built from, not the image that built it. The
 actions in the workflows are pinned by version tag and updated by Dependabot
 too. Among the pins it does not read, and which are updated by hand, are the
 `govulncheck` version (`GOVULNCHECK_VERSION` in the `Makefile`), the Go
-version of the CI jobs (`go-version` in `.github/workflows/ci.yml`) and the
-runner label (`runs-on`).
+version of the CI jobs (`go-version` in `.github/workflows/ci.yml`), the
+runner label (`runs-on`), and the pins of the templates in `examples/`: the
+actions and the runner label of `examples/github-actions` (with the
+directory `/`, GitHub's documentation says Dependabot checks the workflow
+files in `.github/workflows`) and the images of `examples/gitlab-ci`.
 
 The release binaries are built with the Go inside the GoReleaser image,
 while `make vuln` in CI scans with the Go that `actions/setup-go` installs

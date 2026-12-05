@@ -6,13 +6,13 @@
 # itself: $exit, $outcome, $status and $scan, the only ones used outside the
 # code fence.
 #
-# Every value taken from the report is untrusted. Each is cut to MAX_TEXT
-# characters, then every control, format and line or paragraph separator
-# character is replaced by a visible \uXXXX escape (visible), and the whole
-# of it sits in a code fence longer than any run of backticks it holds
-# (fence), so its markdown is not rendered and it cannot end the fence. The
-# lists are capped, so the summary stays far below the 1 MiB GitHub allows a
-# step.
+# Every value taken from the report is untrusted. Each is cut to max_text
+# characters, then each character of the set listed above unsafe below is
+# replaced by a visible \uXXXX escape (visible); other characters, other
+# format characters among them, are kept. The whole of it sits in a code
+# fence longer than any run of backticks it holds (fence), so its markdown
+# is not rendered and it cannot end the fence. The lists are capped, so the
+# summary stays far below the 1 MiB GitHub allows a step.
 #
 # Written for jq 1.6 and later: no regular expressions, an else on every if.
 
@@ -98,5 +98,5 @@ def fence($body):
 | [scan_lines, findings_lines] | join("\n") as $body
 | "### StateRadar drift scan\n\n"
   + "stateradar scan exited \($exit): outcome \($outcome), scan \($scan) \($status).\n\n"
-  + "The values below come from the report as the server and the state gave them, cut to \(max_text) characters, with control characters shown as \\u escapes; the report file holds all of it.\n\n"
+  + "The values below come from the report as the server and the state gave them, cut to \(max_text) characters, with control characters and some invisible format characters shown as \\u escapes; the report file holds all of it.\n\n"
   + fence($body)

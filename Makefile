@@ -83,9 +83,11 @@ fmt-check:
 # (and it does not lint action.yml), check-release-workflow.sh pins the shape
 # of the release workflow (trigger, permissions, steps) and
 # check-action-metadata.sh the shape of action.yml and how the examples use
-# it, both with the pinned yq. They read only workflow and action files, so
-# they run here with the other workflow checks. The shell, not make, expands
-# the globs of the examples.
+# it, both with the pinned yq, and check-version-references.sh that the
+# README, the docs and the GitLab template name the version action.yml
+# installs. They read only workflow, action, example and documentation
+# files, so they run here with the other workflow checks. The shell, not
+# make, expands the globs of the examples and the docs.
 ACTIONLINT_IMAGE := $(call tool_image,actionlint)
 YQ_IMAGE := $(call tool_image,yq)
 
@@ -112,6 +114,7 @@ actionlint:
 	./scripts/check-workflow-expressions.sh $(wildcard .github/workflows/*.yml .github/workflows/*.yaml) action.yml examples/github-actions/*.yml
 	./scripts/check-release-workflow.sh .github/workflows/release.yml $(YQ_IMAGE)
 	./scripts/check-action-metadata.sh action.yml $(YQ_IMAGE) examples/github-actions/*.yml
+	./scripts/check-version-references.sh action.yml README.md docs/*.md examples/gitlab-ci/stateradar.gitlab-ci.yml
 
 # The pinned release image. It sees only scripts/, action/ (the Action's
 # scripts) and .shellcheckrc, each read-only, and --rcfile keeps a

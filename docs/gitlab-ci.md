@@ -34,15 +34,15 @@ What this install path gives and does not give:
 
 - The binary is not attested: the attestations cover the release files
   only.
-- Go checks the module's files against the
-  [Go checksum database](https://go.dev/ref/mod#checksum-database). Go's
-  documentation says it "ensures that the bits associated with a specific
-  version do not change from one day to the next, even if the module's
-  author subsequently alters the tags in their repository", and that a
-  proxy "can't serve the wrong code without it going unnoticed". So, with
-  the check on, a pipeline that installs a version gets the source the
-  checksum database recorded for that version, as other users do. It does
-  not show who wrote that source, or that it is safe.
+- Go checks the module's files against the Go checksum database. The
+  "Checksum database" section of the
+  [Go modules reference](https://go.dev/ref/mod#checksum-database) says, in
+  substance, that a proxy cannot serve the wrong code for a version without
+  it being noticed, and that the content of a version stays the same even if
+  the module's author later moves its tags. So, with the check on, a
+  pipeline that installs a version gets the source the checksum database
+  recorded for that version, as other users do. It does not show who wrote
+  that source, or that it is safe.
 - The check is skipped when the job sets `GOSUMDB=off`, or names the
   module in `GOPRIVATE` or `GONOSUMDB`; leave those unset for this module.
   `GOINSECURE` does not turn it off.
@@ -69,6 +69,15 @@ Set these as CI/CD variables of the project:
 
 The CLI reads both from the environment, so neither appears on a command
 line.
+
+A project CI/CD variable reaches every job of a pipeline that may receive
+it, so the `stateradar-cli` build job and the apply job get
+`STATERADAR_API_TOKEN` too, unless the variable is limited to an
+environment. The template does not limit it; to keep the token to the
+scanning jobs, give the variable an environment scope and set that
+`environment:` on the two scanning jobs only; GitLab's environments page
+says that `action: verify` there gives a job the environment's variables
+without creating a deployment. That was not tried.
 
 ## The jobs
 

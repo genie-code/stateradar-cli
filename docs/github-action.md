@@ -80,6 +80,16 @@ refused when it is empty, is `-`, starts with `-` (write `./-name` for such a
 file), holds a line break, or is not a readable regular file. Error messages
 name the input and do not print its value.
 
+With `install-only: 'true'` the Action runs no scan, so it also does not use
+`api-url`, `fail-on-drift` and `timeout`; it ignores them rather than
+refusing them.
+
+Set `api-url`, `version` and `state-file` from configuration you trust, such
+as literal values or repository variables, not from event data or
+`workflow_dispatch` inputs: `api-url` decides where the token is sent,
+`version` can select an older attested release, and `state-file` names the
+file that is uploaded.
+
 ## Outputs
 
 Every output is a value the Action produced or checked itself; no string
@@ -88,15 +98,16 @@ from the server or from the state becomes an output.
 | Output | Value |
 |--------|-------|
 | `cli-version` | The installed version (the checked `version` input). |
-| `exit-code` | The exit code of `stateradar scan`: 0, 1, 2 or 3 (see the README's exit codes). |
+| `exit-code` | The exit code of `stateradar scan`: 0 to 3 when the CLI finished (see the README's exit codes); another value, such as 126, 127 or 128 plus a signal number, means it did not. |
 | `outcome` | One of `accepted`, `completed`, `partial`, `drift_found`, `incomplete`, `failed`, `cancelled`, `error`, or `unknown` for any other value. |
 | `scan-status` | One of `queued`, `running`, `completed`, `partial`, `failed`, `cancelled`, or `unknown`. |
-| `scan-id` | Digits, at most 20. |
+| `scan-id` | Digits, at most 15; a longer id leaves it empty. |
 | `drifted-count`, `total-resources`, `findings-total` | Digits, at most 12 each. |
 | `report-file` | Path of the JSON report (`--format json`), in a directory the Action made under `RUNNER_TEMP` with mode 700. The runner empties `RUNNER_TEMP` at the end of the job. |
 
 When the CLI wrote no report the Action can read (exit code 1 before a scan
-result existed), only `exit-code` and `report-file` are set. A number that is
+result existed), only `exit-code` and `report-file` of the scan step's
+outputs are set. A number that is
 missing or not digits leaves its output empty.
 
 The report file holds server and state text as the CLI wrote it. A step that
@@ -138,12 +149,15 @@ going whatever happens, add `continue-on-error: true` to the step and read
 ## The step summary
 
 A scan adds a step summary: the exit code, the outcome, the scan's status
-and counts, the resource types that failed or are unsupported, and up to 20
-of the detected drift records with up to 5 changes each, in the report's
-order, and how many it left out. Values from the server and the state are
-cut to 120 characters, control and line-break characters are shown as `\u`
-escapes, and the whole block is in a code fence longer than any run of
-backticks in it, so its text is not rendered as markdown. The summary stays
+and counts, up to 20 resource types that failed (with up to 5 failure codes
+each) and up to 20 unsupported ones, and up to 20 of the detected drift
+records with up to 5 changes each, all in the report's order, and how many
+it left out. Values from the server and the state are
+cut to 120 characters; control and line-break characters, and some
+invisible format characters such as directional marks and the byte order
+mark (the list is `unsafe` in [`action/summary.jq`](../action/summary.jq)),
+are shown as `\u` escapes; and the whole block is in a code fence longer
+than any run of backticks in it, so its text is not rendered as markdown. The summary stays
 well under GitHub's limit of 1 MiB for one step.
 
 ## What the install step checks
@@ -184,8 +198,8 @@ trust.
 ## What each step receives
 
 - **Install step:** `GH_TOKEN` set to the job's `github.token`, for `gh`
-  only, and the inputs except `api-token`; of the token it learns only
-  whether it is set. `STATERADAR_API_TOKEN` is set empty for this step, and
+  only, and the inputs except `api-token` and `api-url`; of the token it
+  learns only whether it is set. `STATERADAR_API_TOKEN` is set empty for this step, and
   the step refuses to run if it holds a value anyway.
 - **Scan step:** `STATERADAR_API_TOKEN` from `api-token`, the inputs it
   uses, and the binary's path and sha256 from the install step. It runs
@@ -201,7 +215,10 @@ attestation (`gh attestation verify`, which reads it from the GitHub API and
 refuses to run without a token). It writes nothing to GitHub, so the token
 needs no write permission. `permissions: contents: read`, as in the
 examples, is meant to be enough. That was not tried on a runner, and neither
-was `permissions: {}`. GitHub's
+was `permissions: {}`. If the install step fails on the attestation lookup
+with `contents: read`, granting `attestations: read` to the job as well is
+the first thing to try; that is a suggestion, not documented behaviour, and
+it is untried too. GitHub's
 [attestations API reference](https://docs.github.com/en/rest/repos/attestations)
 says listing attestations needs read access to the repository and, with a
 fine-grained token, `attestations:read`.

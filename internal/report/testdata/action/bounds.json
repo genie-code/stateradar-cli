@@ -1,0 +1,31 @@
+{
+  "scan": {
+    "id": 999999999999999,
+    "project_id": 7,
+    "status": "completed",
+    "status_reason": null,
+    "total_resources": 1000000000000,
+    "drifted_count": 999999999999,
+    "records_new": null,
+    "records_resolved": null,
+    "coverage": {
+      "types_total": 4,
+      "types_checked": 4,
+      "types_failed": 0,
+      "types_unsupported": 0,
+      "data_sources_skipped": null
+    },
+    "failed_types": [],
+    "unsupported_types": null,
+    "duration_ms": null,
+    "started_at": null,
+    "finished_at": null
+  },
+  "waited": true,
+  "findings": {
+    "total": 999999999999,
+    "records": []
+  },
+  "exit_code": 2,
+  "outcome": "drift_found"
+}

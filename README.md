@@ -345,8 +345,10 @@ that pipes `terraform state pull` into it. Its inputs, outputs, permissions
 and limits are in [docs/github-action.md](docs/github-action.md), and
 templates for a scan after an apply and a nightly scan are in
 [examples/github-actions](examples/github-actions). Store the token as a
-repository or environment secret and map it to `STATERADAR_API_TOKEN` in the
-step's `env`, never into the command line. Exit code 2 fails the step on
+repository or environment secret. When the Action runs the scan, pass the
+secret as its `api-token` input; when your own step runs `stateradar`, map
+the secret to `STATERADAR_API_TOKEN` in that step's `env`. Never put it on
+the command line. Exit code 2 fails the step on
 drift; use `fail-on-drift: 'false'`, `continue-on-error` or a later step
 reading `--format json` output if drift should only be reported.
 A step that passes CLI output or server values on, to `GITHUB_OUTPUT` or

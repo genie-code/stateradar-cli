@@ -118,7 +118,9 @@ main() {
     IFS= read -r raw_findings
   } <<<"${values}"
 
-  scan_id="$(digits "${raw_id}" 20)"
+  # jq 1.6 holds numbers as doubles, exact up to 2^53 (16 digits), so a
+  # longer id could come out as other digits; at most 15 digits are passed on.
+  scan_id="$(digits "${raw_id}" 15)"
   scan_status="$(word "${raw_status}" "${STATUSES[@]}")"
   outcome="$(word "${raw_outcome}" "${OUTCOMES[@]}")"
   drifted="$(digits "${raw_drifted}" 12)"

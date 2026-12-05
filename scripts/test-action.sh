@@ -74,6 +74,7 @@ RUN_STATUS=0
 RUN_OUTPUT=""
 CASE_DIR=""
 REPORT_FILE=""
+ACTION_VERSION=""
 declare -A OUTPUTS=()
 OUTPUT_ERROR=""
 
@@ -250,6 +251,13 @@ case "${1:-} ${2:-}" in
     if [[ "${FAKE_DOWNLOAD}" == "extra" ]]; then
       printf 'extra\n' >"${dir}/extra.txt"
     fi
+    # The named file becomes a symlink to the same content.
+    for pattern in "${patterns[@]}"; do
+      if [[ "${FAKE_DOWNLOAD}" == "link-archive" && "${pattern}" == *.tar.gz ]] ||
+        [[ "${FAKE_DOWNLOAD}" == "link-sums" && "${pattern}" == *_checksums.txt ]]; then
+        ln -sf "${FAKE_RELEASE}/${pattern}" "${dir}/${pattern}"
+      fi
+    done
     ;;
   "attestation verify")
     sum="$(sha256sum <"${3}")"
@@ -499,7 +507,12 @@ test_set_output() {
   expect_refused "a value that is the delimiter prefix" "holds ghadelimiter_" "${WORK_DIR}" \
     env GITHUB_OUTPUT="${file}" bash "${check}" outcome ghadelimiter_
   local name
-  for name in 'a=b' 'A' '' '-x' 'a b' $'a\nb' 'a<<b'; do
+  name="a$(printf '%62s' '' | tr ' ' 'b')"
+  expect_ok "an output name of 63 characters" "${WORK_DIR}" env GITHUB_OUTPUT="${WORK_DIR}/output-63" bash "${check}" "${name}" value
+  if [[ "$(<"${WORK_DIR}/output-63")" != "${name}<<ghadelimiter_"* ]]; then
+    fail "an output name of 63 characters: the output was not written"
+  fi
+  for name in 'a=b' 'A' '' '-x' 'a b' $'a\nb' 'a<<b' "${name}c"; do
     expect_refused "output name ${name@Q}" "not an output name" "${WORK_DIR}" env GITHUB_OUTPUT="${file}" bash "${check}" "${name}" value
   done
   expect_refused "no GITHUB_OUTPUT" "GITHUB_OUTPUT is not set" "${WORK_DIR}" env -u GITHUB_OUTPUT bash "${check}" outcome x
@@ -609,6 +622,11 @@ test_install_refusals() {
   new_case runner-temp
   expect_refused "install without RUNNER_TEMP" "RUNNER_TEMP must name a directory" "${CASE_DIR}" install_step RUNNER_TEMP=
   expect_no_download "install without RUNNER_TEMP"
+  new_case runner-temp-break
+  mkdir -p "${CASE_DIR}/te"$'\n'"mp"
+  expect_refused "install with a line break in RUNNER_TEMP" "RUNNER_TEMP holds a line break" "${CASE_DIR}" \
+    install_step RUNNER_TEMP="${CASE_DIR}/te"$'\n'"mp"
+  expect_no_download "install with a line break in RUNNER_TEMP"
   new_case install-only
   expect_refused "install-only neither true nor false" "input install-only must be" "${CASE_DIR}" install_step INPUT_INSTALL_ONLY=yes
   expect_no_download "install-only neither true nor false"
@@ -689,10 +707,49 @@ install_refused() {
   expect_not_run "${name}"
 }
 
+# sums_of_size SIZE LINE...: a checksums file of exactly SIZE bytes, its
+# trailing newline included: the LINEs, then lines for made-up archives of
+# other names; printed without the trailing newline, which
+# release_with_sums adds.
+sums_of_size() {
+  local size="${1}" content line name rest
+  shift
+  content="$(printf '%s\n' "$@")"
+  line="${1%%  *}"
+  rest=$((size - ${#content} - 1))
+  while ((rest > 300)); do
+    content+=$'\n'"${line}  stateradar_fill_$(printf '%072d' "${rest}")"
+    rest=$((size - ${#content} - 1))
+  done
+  # The last line: hash, two spaces, stateradar_, a name and the newline.
+  name=$((rest - 1 - 64 - 2 - 11))
+  content+=$'\n'"${line}  stateradar_$(printf '%*s' "${name}" '' | tr ' ' 'f')"
+  printf '%s' "${content}"
+}
+
+# A tar that runs the real one and, when it unpacks, leaves one more file.
+write_loose_tar() {
+  local dir="${WORK_DIR}/loose-tar" real
+  real="$(command -v tar)"
+  mkdir -p "${dir}"
+  cat >"${dir}/tar" <<LOOSE
+#!/usr/bin/env bash
+set -euo pipefail
+"${real}" "\$@"
+target=""
+while [[ "\$#" -gt 0 ]]; do
+  if [[ "\${1}" == "-C" ]]; then target="\${2}"; fi
+  shift
+done
+if [[ -n "\${target}" ]]; then printf 'more\n' >"\${target}/more"; fi
+LOOSE
+  chmod +x "${dir}/tar"
+}
+
 test_install_verification() {
   local archive="stateradar_${V}_linux_amd64.tar.gz" sums="${WORK_DIR}/release-ok/stateradar_${V}_checksums.txt"
   local -a lines
-  local own other dir big
+  local own other dir content
   mapfile -t lines <"${sums}"
   own="${lines[2]}"
   other="${lines[0]}"
@@ -717,10 +774,25 @@ test_install_verification() {
   install_refused "a checksums line with one space" "not a sha256 and an archive name" "${dir}"
   dir="$(release_with_sums crlf "${lines[0]}" "${lines[1]}" "${own}"$'\r' "${lines[3]}")"
   install_refused "a checksums line ending in a carriage return" "not a sha256 and an archive name" "${dir}"
-  big="$(printf '%s\n' "${lines[@]}")"
-  while ((${#big} <= 65536)); do big+=$'\n'"${lines[1]}"; done
-  dir="$(release_with_sums big "${big}")"
-  install_refused "a checksums file over 64 KiB" "is larger than 65536 bytes" "${dir}"
+  content="$(sums_of_size 65536 "${lines[@]}")"
+  dir="$(release_with_sums at-limit "${content}")"
+  new_case sums-at-limit
+  expect_ok "a checksums file of exactly 65536 bytes" "${CASE_DIR}" install_step FAKE_RELEASE="${dir}"
+  content="$(sums_of_size 65537 "${lines[@]}")"
+  dir="$(release_with_sums big "${content}")"
+  install_refused "a checksums file of 65537 bytes" "is larger than 65536 bytes" "${dir}"
+
+  install_refused "a downloaded archive that is a symlink" "${archive} is not a regular file" "${WORK_DIR}/release-ok" FAKE_DOWNLOAD=link-archive
+  install_refused "a downloaded checksums file that is a symlink" "stateradar_${V}_checksums.txt is not a regular file" "${WORK_DIR}/release-ok" FAKE_DOWNLOAD=link-sums
+  # A tar that unpacks more than it was asked to, which GNU tar does not
+  # do; the check after unpacking is the guard for one that would.
+  new_case loose-tar
+  expect_refused "a tar that unpacks another file" "unpacking ${archive} left other files than stateradar" "${CASE_DIR}" \
+    install_step FAKE_RELEASE="${WORK_DIR}/release-ok" PATH="${WORK_DIR}/loose-tar:${BIN_DIR}:${PATH}"
+  parse_outputs "${CASE_DIR}/install-output"
+  if [[ -n "${OUTPUTS[binary]:-}" ]]; then
+    fail "a tar that unpacks another file: the binary output was written"
+  fi
 
   # The archive's line still matches (make_release writes it), the members
   # are wrong.
@@ -730,14 +802,14 @@ test_install_verification() {
   done
   make_release "${WORK_DIR}/release-symlink" symlink
   new_case symlink-member
-  expect_refused "an archive whose stateradar is a symlink" "is not a regular file" "${CASE_DIR}" install_step FAKE_RELEASE="${WORK_DIR}/release-symlink"
+  expect_refused "an archive whose stateradar is a symlink" "the unpacked stateradar is not a regular file" "${CASE_DIR}" install_step FAKE_RELEASE="${WORK_DIR}/release-symlink"
   parse_outputs "${CASE_DIR}/install-output"
   if [[ -n "${OUTPUTS[binary]:-}" ]]; then
     fail "an archive whose stateradar is a symlink: the binary output was written"
   fi
   make_release "${WORK_DIR}/release-hardlink" hardlink
   new_case hardlink-member
-  expect_refused "an archive whose stateradar is a hard link" "stateradar" "${CASE_DIR}" install_step FAKE_RELEASE="${WORK_DIR}/release-hardlink"
+  expect_refused "an archive whose stateradar is a hard link" "could not unpack stateradar from ${archive}" "${CASE_DIR}" install_step FAKE_RELEASE="${WORK_DIR}/release-hardlink"
   parse_outputs "${CASE_DIR}/install-output"
   if [[ -n "${OUTPUTS[binary]:-}" ]]; then
     fail "an archive whose stateradar is a hard link: the binary output was written"
@@ -784,6 +856,10 @@ test_scan_results() {
     fail "completed: the CLI ran as $(<"${CASE_DIR}/stub.log")"
   fi
   expect_output "completed: log" "stateradar scan exited 0: outcome completed, scan 41 completed, 0 drifted of 12 resources"
+  # With no backticks in the values, the fence is the shortest, three.
+  if [[ "$(grep -cx '```' "${CASE_DIR}/summary" || true)" -ne 2 ]] || grep -q '^````' "${CASE_DIR}/summary"; then
+    fail "completed: the fence is not three backticks: $(<"${CASE_DIR}/summary")"
+  fi
   expect_neutral "completed"
   expect_untouched "completed"
 
@@ -833,23 +909,29 @@ test_scan_results() {
   expect_outputs "two reports: outputs" "${CASE_DIR}/scan-output" exit-code=2 "report-file=${REPORT_FILE}"
   expect_output "two reports: log" "stateradar scan exited 2 and wrote no report this action could read"
 
-  # A report one byte over the 128 MiB the action reads, as valid JSON
-  # followed by spaces, so only the size bound refuses it.
+  # A report of exactly the 128 MiB the action reads, then one a byte over,
+  # as valid JSON followed by spaces, so only the size bound refuses it.
   cp "${FIXTURES}/completed.json" "${WORK_DIR}/large.json"
   size="$(wc -c <"${WORK_DIR}/large.json")"
-  head -c "$((134217729 - size))" /dev/zero | tr '\0' ' ' >>"${WORK_DIR}/large.json"
+  head -c "$((134217728 - size))" /dev/zero | tr '\0' ' ' >>"${WORK_DIR}/large.json"
+  scan_case "a report of 128 MiB" "${WORK_DIR}/large.json" 0
+  read_report_file
+  expect_outputs "a report of 128 MiB: outputs" "${CASE_DIR}/scan-output" exit-code=0 "report-file=${REPORT_FILE}" scan-id=41 \
+    scan-status=completed outcome=completed drifted-count=0 total-resources=12 findings-total=0
+  rm -f -- "${REPORT_FILE}"
+  printf ' ' >>"${WORK_DIR}/large.json"
   scan_case "a report over 128 MiB" "${WORK_DIR}/large.json" 0
   read_report_file
   expect_outputs "a report over 128 MiB: outputs" "${CASE_DIR}/scan-output" exit-code=0 "report-file=${REPORT_FILE}"
   expect_output "a report over 128 MiB: log" "stateradar scan exited 0 and wrote no report this action could read"
   rm -f -- "${WORK_DIR}/large.json" "${REPORT_FILE}"
 
-  for code in 0 1 2 3; do
+  # Every exit code is passed on, and the report still read.
+  for code in 0 1 2 3 130 255; do
     scan_case "exit ${code}" "${FIXTURES}/completed.json" "${code}"
-    parse_outputs "${CASE_DIR}/scan-output"
-    if [[ "${OUTPUTS[exit-code]:-}" != "${code}" ]]; then
-      fail "exit ${code}: the exit-code output is ${OUTPUTS[exit-code]:-}"
-    fi
+    read_report_file
+    expect_outputs "exit ${code}: outputs" "${CASE_DIR}/scan-output" "exit-code=${code}" "report-file=${REPORT_FILE}" scan-id=41 \
+      scan-status=completed outcome=completed drifted-count=0 total-resources=12 findings-total=0
   done
   scan_case "exit 1 with no summary file" "${FIXTURES}/completed.json" 1 GITHUB_STEP_SUMMARY="${WORK_DIR}"
   installed "scan-unwritable-summary"
@@ -905,9 +987,19 @@ test_scan_hostile() {
   scan_case "unknown values" "${FIXTURES}/unknown.json" 2
   read_report_file
   expect_outputs "unknown values: outputs" "${CASE_DIR}/scan-output" exit-code=2 "report-file=${REPORT_FILE}" \
-    scan-id=18446744073709551615 scan-status=unknown outcome=unknown findings-total=7
+    scan-status=unknown outcome=unknown findings-total=7
   expect_neutral "unknown values"
-  expect_output "unknown values: log" "outcome unknown, scan 18446744073709551615 unknown"
+  expect_output "unknown values: log" "outcome unknown, scan unknown unknown"
+
+  # At the digit bounds: 15 digits for the scan id, 12 for the counts.
+  scan_case "numbers at the bounds" "${FIXTURES}/bounds.json" 2
+  read_report_file
+  expect_outputs "numbers at the bounds: outputs" "${CASE_DIR}/scan-output" exit-code=2 "report-file=${REPORT_FILE}" \
+    scan-id=999999999999999 scan-status=completed outcome=drift_found drifted-count=999999999999 findings-total=999999999999
+  scan_case "numbers over the bounds" "${FIXTURES}/bounds-over.json" 2
+  read_report_file
+  expect_outputs "numbers over the bounds: outputs" "${CASE_DIR}/scan-output" exit-code=2 "report-file=${REPORT_FILE}" \
+    scan-status=completed outcome=drift_found total-resources=999999999999
 }
 
 # A report with 1000 records in an order no sort gives, 30 changes each on
@@ -991,12 +1083,12 @@ test_scan_refusals() {
     fail "scan, state-file ./-x: the CLI ran as $(<"${CASE_DIR}/stub.log")"
   fi
 
-  for value in 0 abc "" 12x -1 1234567890123456789012; do
+  for value in 0 abc "" 12x -1 12345678901234567890 1234567890123456789012; do
     installed "scan-project"
     expect_refused "scan, project-id ${value@Q}" "input project-id" "${CASE_DIR}" scan_step INPUT_PROJECT_ID="${value}"
     expect_not_run "scan, project-id ${value@Q}"
   done
-  for value in 0s 15 1h30m -1s "15m;x" 15M "" 1d 123456s; do
+  for value in 0s 15 1h30m -1s "15m;x" 15M "" 1d 123456s 012s; do
     installed "scan-timeout"
     expect_refused "scan, timeout ${value@Q}" "input timeout" "${CASE_DIR}" scan_step INPUT_TIMEOUT="${value}"
     expect_not_run "scan, timeout ${value@Q}"
@@ -1005,6 +1097,15 @@ test_scan_refusals() {
     installed "scan-fail-on-drift"
     expect_refused "scan, fail-on-drift ${value@Q}" "input fail-on-drift" "${CASE_DIR}" scan_step INPUT_FAIL_ON_DRIFT="${value}"
     expect_not_run "scan, fail-on-drift ${value@Q}"
+  done
+
+  for value in 9223372036854775807:99999s 1:1s 7:59m; do
+    installed "scan-bounds"
+    expect_ok "scan, project-id ${value%%:*} and timeout ${value#*:}" "${CASE_DIR}" scan_step INPUT_PROJECT_ID="${value%%:*}" INPUT_TIMEOUT="${value#*:}"
+    first="$(head -n 1 "${CASE_DIR}/stub.log")"
+    if [[ "${first}" != *" [--timeout] [${value#*:}] [--project] [${value%%:*}] "* ]]; then
+      fail "scan, project-id ${value%%:*} and timeout ${value#*:}: the CLI ran as ${first}"
+    fi
   done
 
   installed scan-no-token
@@ -1019,12 +1120,138 @@ test_scan_refusals() {
   installed scan-no-digest
   expect_refused "scan without the binary's digest" "gave no sha256" "${CASE_DIR}" scan_step STATERADAR_BINARY_SHA256=
   expect_not_run "scan without the binary's digest"
+  installed scan-link
+  parse_outputs "${CASE_DIR}/install-output"
+  ln -s "${OUTPUTS[binary]}" "${CASE_DIR}/temp/stateradar-link"
+  expect_refused "scan with a symlink to the binary" "the binary of the install step is missing" "${CASE_DIR}" \
+    scan_step STATERADAR_BINARY="${CASE_DIR}/temp/stateradar-link"
+  expect_not_run "scan with a symlink to the binary"
+  installed scan-directory
+  mkdir -p "${CASE_DIR}/temp/stateradar-dir"
+  expect_refused "scan with a directory for the binary" "the binary of the install step is missing" "${CASE_DIR}" \
+    scan_step STATERADAR_BINARY="${CASE_DIR}/temp/stateradar-dir"
+  installed scan-runner-temp-break
+  mkdir -p "${CASE_DIR}/te"$'\n'"mp"
+  expect_refused "scan with a line break in RUNNER_TEMP" "RUNNER_TEMP holds a line break" "${CASE_DIR}" \
+    scan_step RUNNER_TEMP="${CASE_DIR}/te"$'\n'"mp"
+  expect_not_run "scan with a line break in RUNNER_TEMP"
   installed scan-outside
   parse_outputs "${CASE_DIR}/install-output"
   cp "${OUTPUTS[binary]}" "${WORK_DIR}/outside-binary"
   expect_refused "scan with a binary outside RUNNER_TEMP" "the binary of the install step is missing" "${CASE_DIR}" \
     scan_step STATERADAR_BINARY="${WORK_DIR}/outside-binary"
   expect_not_run "scan with a binary outside RUNNER_TEMP"
+}
+
+# The characters summary.jq escapes (e) and their neighbours, which it keeps
+# (l): both edges of each range of unsafe, one character inside where the
+# range has one, and the character just outside each end. escapes.json holds
+# each as "a<character>b", the expected and actual value of a change named
+# U+XXXX.
+readonly ESCAPE_PROBES=(
+  0000:e 000B:e 001F:e 0020:l 007E:l 007F:e 0080:e 0085:e 009B:e 009F:e 00A0:l
+  00AC:l 00AD:e 00AE:l 061B:l 061C:e 061D:l 180D:l 180E:e 180F:l
+  200A:l 200B:e 200D:e 200E:e 200F:e 2010:l
+  2027:l 2028:e 2029:e 202A:e 202E:e 202F:l
+  205F:l 2060:e 2066:e 2069:e 206F:e 2070:l
+  FEFE:l FEFF:e FF00:l FFF8:l FFF9:e FFFA:e FFFB:e FFFC:l
+)
+
+test_scan_escapes() {
+  local probe code class character hex line nuls
+  scan_case "escapes" "${FIXTURES}/escapes.json" 2
+  expect_neutral "escapes"
+  for probe in "${ESCAPE_PROBES[@]}"; do
+    code="${probe%:*}"
+    class="${probe#*:}"
+    hex="$(tr 'A-F' 'a-f' <<<"${code}")"
+    character=""
+    # A shell variable cannot hold NUL; it is looked for after the loop.
+    if [[ "${code}" != "0000" ]]; then
+      character="$(jq -rn --argjson c "$((16#${code}))" '[$c] | implode')"
+    fi
+    if [[ "${class}" == "e" ]]; then
+      line="    U+${code}: a\\u${hex}b -> a\\u${hex}b"
+      if [[ -n "${character}" ]] && grep -qF -- "${character}" "${CASE_DIR}/summary"; then
+        fail "escapes: U+${code} appears raw in the summary"
+      fi
+    else
+      line="    U+${code}: a${character}b -> a${character}b"
+    fi
+    if ! grep -qxF -- "${line}" "${CASE_DIR}/summary"; then
+      fail "escapes: the summary lacks the line ${line@Q}"
+    fi
+  done
+  nuls="$(tr -cd '\000' <"${CASE_DIR}/summary" | wc -c)"
+  if [[ "${nuls}" -ne 0 ]]; then
+    fail "escapes: the summary holds ${nuls} NUL characters"
+  fi
+}
+
+# More failed and unsupported types than the summary lists, more reasons
+# than it lists, in an order no sort gives; a value at the cut length and
+# one a character over it.
+test_scan_types() {
+  local block i size n120 d120 x118
+  scan_case "types" "${FIXTURES}/types.json" 2
+  block="failed types:"
+  for ((i = 0; i < 20; i++)); do
+    block+=$'\n'"  t$((i * 7 % 23)): q0, q3, q6, q2, q5"
+  done
+  block+=$'\n'"  and 3 more failed types"$'\n'"unsupported types:"
+  for ((i = 0; i < 20; i++)); do
+    block+=$'\n'"  u$((i * 5 % 22))"
+  done
+  block+=$'\n'"  and 2 more unsupported types"
+  if [[ "$(<"${CASE_DIR}/summary")" != *$'\n'"${block}"$'\n'* ]]; then
+    fail "types: the summary does not hold the expected type lists: $(<"${CASE_DIR}/summary")"
+  fi
+  n120="$(printf '%120s' '' | tr ' ' 'n')"
+  d120="$(printf '%120s' '' | tr ' ' 'd')"
+  x118="$(printf '%118s' '' | tr ' ' 'x')"
+  if ! grep -qxF -- "    cut: ${x118}\\u0007y... -> ${x118}\\u0007y..." "${CASE_DIR}/summary"; then
+    fail "types: a value is not cut to 120 characters before its characters are escaped: $(<"${CASE_DIR}/summary")"
+  fi
+  if ! grep -qxF -- "- low aws_s3_bucket ${n120}: ${d120}..." "${CASE_DIR}/summary"; then
+    fail "types: a value of 120 characters is not kept whole, or one of 121 not cut to 120: $(<"${CASE_DIR}/summary")"
+  fi
+  size="$(wc -c <"${CASE_DIR}/summary")"
+  if ((size > 4096)); then
+    fail "types: the summary is ${size} bytes, more than 4096"
+  fi
+}
+
+# --- version references ----------------------------------------------------------
+
+test_version_references() {
+  local check="${ROOT}/scripts/check-version-references.sh" action="${ROOT}/action.yml" v="${ACTION_VERSION}"
+  local gitlab="${ROOT}/examples/gitlab-ci/stateradar.gitlab-ci.yml" doc="${ROOT}/docs/github-action.md" file
+  expect_ok "the version references of the README, the docs and the GitLab template" "${WORK_DIR}" \
+    "${check}" "${action}" "${ROOT}/README.md" "${ROOT}"/docs/*.md "${gitlab}"
+
+  file="$(meta_case doc-ok "${doc}" "genie-code/stateradar-cli@v${v}" \
+    "genie-code/stateradar-cli@v${v}. Also genie-code/stateradar-cli@v0, genie-code/stateradar-cli@vX.Y.Z and genie-code/stateradar-cli@v${v}.")"
+  expect_ok "a doc with a major tag, a placeholder and a full stop" "${WORK_DIR}" "${check}" "${action}" "${file}"
+  file="$(meta_case doc-old "${doc}" "genie-code/stateradar-cli@v${v}" "genie-code/stateradar-cli@v0.1.9")"
+  expect_refused "a doc naming another release" "genie-code/stateradar-cli@v0.1.9, not @v${v}" "${WORK_DIR}" "${check}" "${action}" "${file}"
+  file="$(meta_case doc-rc "${doc}" "genie-code/stateradar-cli@v${v}" "genie-code/stateradar-cli@v${v}-rc.1")"
+  expect_refused "a doc naming a pre-release of the release" "genie-code/stateradar-cli@v${v}-rc.1, not @v${v}" "${WORK_DIR}" "${check}" "${action}" "${file}"
+  file="$(meta_case doc-short "${doc}" "genie-code/stateradar-cli@v${v}" "genie-code/stateradar-cli@v0.2")"
+  expect_refused "a doc naming a version that is not one" "genie-code/stateradar-cli@v0.2 is not a release version" "${WORK_DIR}" "${check}" "${action}" "${file}"
+  file="$(meta_case readme-old "${ROOT}/README.md" "genie-code/stateradar-cli@vX.Y.Z" "genie-code/stateradar-cli@v9.9.9")"
+  expect_refused "a README naming another release" "genie-code/stateradar-cli@v9.9.9, not @v${v}" "${WORK_DIR}" "${check}" "${action}" "${file}"
+
+  file="$(meta_case action-other "${action}" "    default: '${v}'" "    default: '9.9.9'")"
+  expect_refused "an action.yml at another version than the docs" "genie-code/stateradar-cli@v${v}, not @v9.9.9" "${WORK_DIR}" "${check}" "${file}" "${doc}"
+
+  file="$(meta_case gitlab-old "${gitlab}" "  STATERADAR_CLI_VERSION: v${v}" "  STATERADAR_CLI_VERSION: v0.1.9")"
+  expect_refused "a GitLab template at another release" "STATERADAR_CLI_VERSION: v0.1.9, not" "${WORK_DIR}" "${check}" "${action}" "${file}"
+  file="$(meta_case gitlab-none "${gitlab}" "  STATERADAR_CLI_VERSION: v${v}" "  OTHER: v${v}")"
+  expect_refused "a GitLab template without the variable" "0 STATERADAR_CLI_VERSION: lines, expected one" "${WORK_DIR}" "${check}" "${action}" "${file}"
+  file="$(meta_case gitlab-two "${gitlab}" "  STATERADAR_CLI_VERSION: v${v}" "  STATERADAR_CLI_VERSION: v${v}"$'\n'"  STATERADAR_CLI_VERSION: v${v}")"
+  expect_refused "a GitLab template with the variable twice" "2 STATERADAR_CLI_VERSION: lines, expected one" "${WORK_DIR}" "${check}" "${action}" "${file}"
+  file="$(meta_case gitlab-unquoted "${gitlab}" "  STATERADAR_CLI_VERSION: v${v}" "  STATERADAR_CLI_VERSION: ${v}")"
+  expect_refused "a GitLab template without the v" "STATERADAR_CLI_VERSION: ${v}, not" "${WORK_DIR}" "${check}" "${action}" "${file}"
 }
 
 # --- the real binary -------------------------------------------------------------
@@ -1083,6 +1310,26 @@ test_metadata() {
   local image="${1}" check="${ROOT}/scripts/check-action-metadata.sh" action="${ROOT}/action.yml" file
   local post="${ROOT}/examples/github-actions/post-apply.yml" nightly="${ROOT}/examples/github-actions/nightly.yml"
   expect_ok "the reviewed action.yml and examples" "${WORK_DIR}" "${check}" "${action}" "${image}" "${post}" "${nightly}"
+  expect_output "action.yml as committed: every row" "action.yml matches the 15 rows of the reviewed shape"
+
+  # One changed copy for each row of the table, refused by that row.
+  file="$(meta_case top-level "${action}" $'\ninputs:\n' $'\nbranding:\n  color: blue\ninputs:\n')"
+  expect_refused "a top-level key more" "the top-level keys is" "${WORK_DIR}" "${check}" "${file}" "${image}"
+  file="$(meta_case runs "${action}" '  using: composite' $'  using: composite\n  pre: setup.sh')"
+  expect_refused "a key more under runs" "the runs without their steps is" "${WORK_DIR}" "${check}" "${file}" "${image}"
+  file="$(meta_case step-id "${action}" '      id: scan' '      id: run')"
+  expect_refused "a step with another id" "the ids of the steps is" "${WORK_DIR}" "${check}" "${file}" "${image}"
+  file="$(meta_case install-name "${action}" '    - name: Install the StateRadar CLI' '    - name: Install the CLI')"
+  expect_refused "an install step with another name" "the install step is" "${WORK_DIR}" "${check}" "${file}" "${image}"
+  file="$(meta_case input-description "${action}" '    description: The StateRadar address' '    description: 5 #')"
+  expect_refused "an input whose description is not text" "the inputs without a description is" "${WORK_DIR}" "${check}" "${file}" "${image}"
+  # shellcheck disable=SC2016 # reason: the ${{ }} expressions must stay literal
+  file="$(meta_case output-value "${action}" '    value: ${{ steps.scan.outputs.outcome }}' '    value: ${{ steps.scan.outputs.scan-status }}')"
+  expect_refused "an output with another value" "the outputs is" "${WORK_DIR}" "${check}" "${file}" "${image}"
+  file="$(meta_case output-description "${action}" '    description: The CLI version that was installed' '    description: 5 #')"
+  expect_refused "an output whose description is not text" "the outputs without a description is" "${WORK_DIR}" "${check}" "${file}" "${image}"
+  file="$(meta_case version-number "${action}" "    default: '${ACTION_VERSION}'" '    default: 2')"
+  expect_refused "a version default that is a number" "the type of the version default is" "${WORK_DIR}" "${check}" "${file}" "${image}"
 
   # shellcheck disable=SC2016 # reason: the ${{ }} expressions must stay literal
   file="$(meta_case token-in-install "${action}" "        STATERADAR_API_TOKEN: ''" '        STATERADAR_API_TOKEN: ${{ inputs.api-token }}')"
@@ -1096,8 +1343,10 @@ test_metadata() {
   expect_refused "a scan step without if:" "the if: of the scan step is" "${WORK_DIR}" "${check}" "${file}" "${image}"
   file="$(meta_case continue "${action}" '      id: install' $'      id: install\n      continue-on-error: true')"
   expect_refused "an install step with continue-on-error" "the steps with continue-on-error is" "${WORK_DIR}" "${check}" "${file}" "${image}"
-  file="$(meta_case uses "${action}" $'  steps:\n' $'  steps:\n    - id: setup\n      uses: actions/setup-go@v6\n')"
-  expect_refused "a step that uses an action" "the ids of the steps is" "${WORK_DIR}" "${check}" "${file}" "${image}"
+  file="$(meta_case uses "${action}" '      id: install' $'      id: install\n      uses: actions/setup-go@v6')"
+  expect_refused "a step that uses an action" "the steps that use an action is" "${WORK_DIR}" "${check}" "${file}" "${image}"
+  file="$(meta_case extra-step "${action}" $'  steps:\n' $'  steps:\n    - id: setup\n      uses: actions/setup-go@v6\n')"
+  expect_refused "a third step" "the ids of the steps is" "${WORK_DIR}" "${check}" "${file}" "${image}"
   file="$(meta_case token-default "${action}" "  api-token:"$'\n' "  api-token:"$'\n'"    default: x"$'\n')"
   expect_refused "an api-token with a default" "the inputs and their defaults is" "${WORK_DIR}" "${check}" "${file}" "${image}"
   # shellcheck disable=SC2016 # reason: the step's run text must stay literal
@@ -1128,19 +1377,19 @@ test_metadata() {
 # The Makefile runs these checks; a recipe that stops calling one would
 # otherwise pass unnoticed.
 test_wiring() {
-  local plan
+  local image="${1}" plan want
   run_in "${ROOT}" env -u MAKEFLAGS -u GNUMAKEFLAGS -u MAKEFILES make -n actionlint shellcheck release-check action-check
-  plan="${RUN_OUTPUT}"
-  local want
+  plan="${RUN_OUTPUT}"$'\n'
   for want in \
-    "./scripts/check-workflow-expressions.sh .github/workflows/ci.yml .github/workflows/release.yml action.yml examples/github-actions/*.yml" \
-    "./scripts/check-action-metadata.sh action.yml " \
+    "./scripts/check-workflow-expressions.sh .github/workflows/ci.yml .github/workflows/release.yml action.yml examples/github-actions/*.yml"$'\n' \
+    "./scripts/check-action-metadata.sh action.yml ${image} examples/github-actions/*.yml"$'\n' \
+    "./scripts/check-version-references.sh action.yml README.md docs/*.md examples/gitlab-ci/stateradar.gitlab-ci.yml"$'\n' \
     "-color examples/github-actions/*.yml" \
     "--rcfile=.shellcheckrc scripts/*.sh action/*.sh" \
     "--mount type=bind,source=./action,target=/mnt/action,readonly" \
     "./scripts/test-action.sh dist "; do
     if [[ "${plan}" != *"${want}"* ]]; then
-      fail "the Makefile does not run '${want}'"
+      fail "the Makefile does not run '${want%$'\n'}'"
     fi
   done
   run_in "${ROOT}" grep -c $'^\t./scripts/test-action.sh dist ' Makefile
@@ -1167,11 +1416,13 @@ main() {
   ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
   ACTION_DIR="${ROOT}/action"
   FIXTURES="${ROOT}/internal/report/testdata/action"
+  ACTION_VERSION="$("${ROOT}/scripts/action-version.sh" <"${ROOT}/action.yml")"
   trap cleanup EXIT
   WORK_DIR="$(mktemp -d)"
   BIN_DIR="${WORK_DIR}/bin"
   mkdir -p "${BIN_DIR}"
   write_fake_gh
+  write_loose_tar
   write_stub "${WORK_DIR}/members"
   make_release "${WORK_DIR}/release-ok"
 
@@ -1186,10 +1437,13 @@ main() {
   test_scan_results
   test_scan_hostile
   test_scan_bounds
+  test_scan_escapes
+  test_scan_types
   test_scan_refusals
   test_real_binary "${dist}" "${version}"
   test_metadata "${image}"
-  test_wiring
+  test_version_references
+  test_wiring "${image}"
   test_bash32
 
   if [[ "${FAILURES}" -ne 0 ]]; then

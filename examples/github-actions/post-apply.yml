@@ -70,6 +70,10 @@ jobs:
 
       # Sign in with read access to the state backend here.
 
+      # In a step of its own, so that only the scanning step gets the token.
+      - name: Initialize Terraform
+        run: terraform init -input=false
+
       # Server text printed while a problem matcher is registered can become
       # an annotation and more; docs/github-action.md says what to check
       # about the setup actions of this job.
@@ -79,5 +83,4 @@ jobs:
           STATERADAR_PROJECT_ID: ${{ vars.STATERADAR_PROJECT_ID }}
         run: |
           set -euo pipefail
-          terraform init -input=false
           terraform state pull | stateradar scan --wait --fail-on-drift
