@@ -14,7 +14,9 @@
 # spaces before the colon) and every line after it indented deeper than the
 # key are the script, which fits the block and plain scalars the workflows
 # here use. It does not see a step written as a flow mapping
-# ({run: ...}), a script reached through a YAML alias, files it is not given
+# ({run: ...}), a run key spelled another way (with an anchor or a tag, as an
+# explicit key, or with escapes in a quoted name), a script reached through a
+# YAML alias, files it is not given
 # (the Makefile passes .github/workflows/*.yml and *.yaml, so a composite
 # action's action.yml elsewhere is not read), or code an action runs from an
 # input (actions/github-script). It guards against an accidental expression,

@@ -36,25 +36,33 @@ same releases as CI. `actionlint` and `release-check` also need jq and bash
 4.4 or later, and `release-check` needs zip, unzip, tar, sha256sum and git
 2.32 or later besides (its tests set `GIT_CONFIG_GLOBAL`, which git reads
 since 2.32). `make ci-local` needs all of these; before it starts it checks
-the bash version and that each tool is installed, not the git version. `make ci-local` checks out `HEAD` into a
-temporary worktree, so uncommitted changes play no part, and refuses a
+the bash version and that each tool is installed, not the git version.
+
+`make ci-local` checks out `HEAD` into a temporary worktree, so uncommitted
+changes play no part, and refuses a
 `.github/workflows/ci.yml` whose jobs or run steps it does not mirror. It
 reads only `ci.yml`: when CI gains a job, add it to `scripts/ci-local.sh` in
 the same change.
 
 The release workflow, `.github/workflows/release.yml`, runs only for release
 tags, so no CI check runs its steps. What checks it instead: `make actionlint`
-lints it, refuses a `${{ }}` expression in a run script of any workflow
-(`scripts/check-workflow-expressions.sh`), and pins the release workflow as
-yq parses it, every key and value apart from the versions of the actions it
-uses (`scripts/check-release-workflow.sh`); `make release-check` builds a
+lints it, refuses a `${{ }}` expression in a run script of the workflows
+under `.github/workflows` (`scripts/check-workflow-expressions.sh`, which
+reads plain YAML only; its header lists the forms it does not read), and
+compares the release workflow, as yq parses it, with a reviewed table
+(`scripts/check-release-workflow.sh`); the text after the `@` of an action
+reference is not compared, so a bump to a newer version tag passes, and so
+would a commit SHA or a branch name. `make release-check` builds a
 snapshot with its GoReleaser configuration and runs test cases of the
 scripts the workflow calls and of the two workflow checks
 (`scripts/test-release-scripts.sh`). The workflow check guards against an
 accidental change, not against an author who changes the workflow and the
-check together; review is the control for that. Nothing checks that the
-`Makefile` keeps running the two workflow checks in `make actionlint`;
-review is the control for that too.
+check together; review is the control for that.
+
+The test cases pin the guards they name. They do not pin every line of the
+scripts or every call from a `Makefile` recipe, so a recipe that stops
+calling a check script, or a GoReleaser setting such as `-trimpath`, can
+change without a test failing. Review is the control for those.
 
 `make release-check` runs `goreleaser check` on `.goreleaser.yaml` and a
 snapshot build of the six release archives into `dist/`, then checks the
@@ -206,13 +214,16 @@ Tags are not moved or deleted to repair a release; a fix is a new version.
   alone, which downloads the files `build` uploaded as a workflow artifact;
   the upload step keeps that artifact for 7 days (`retention-days: 7`), so
   after that re-run all jobs instead, which builds the files again from the
-  tagged commit. GitHub allows a re-run up to 30 days after the first run. If
-  `publish` left a draft release, delete the draft first: `publish` refuses
-  to publish while the tag has a release.
-- **The workflow itself is broken**: a re-run keeps the run's commit, the
-  tagged one, and with it the workflow as that commit has it, so a re-run
-  never picks up a fix. Fix the workflow on `main` and release a new
-  version.
+  tagged commit. Whether a re-run of all jobs inside those 7 days can upload
+  an artifact of the same name again was not tried. GitHub allows a re-run
+  up to 30 days after the first run. If `publish` left a draft release,
+  delete the draft first: `publish` refuses to publish while the tag has a
+  release.
+- **The workflow itself is broken**: GitHub's documentation says a re-run
+  uses the same commit as the first run, the tagged one, and a run started by
+  a tag push is expected to read its workflow from that commit (the page does
+  not say so), so a fix on `main` is not expected to reach a re-run. Fix the
+  workflow on `main` and release a new version.
 - **A published release is wrong**: publish the fix as the next patch
   version and edit the bad release's notes to say so. Delete it only if it
   is harmful, since pinned downloads of it then break; with immutable

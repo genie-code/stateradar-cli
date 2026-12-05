@@ -6,8 +6,9 @@
 # outside the jobs (name, trigger, permissions, concurrency, and no other key
 # such as env or defaults), each job without its steps (every key, runs-on,
 # timeout-minutes, permissions, needs, outputs with their expressions), and
-# each step whole (every key, the action without its version, with: and env:
-# with their values), so a new key or value fails until its row changes.
+# each step whole (every key, the action without the text after its @, with:
+# and env: with their values), so a new key or value fails until its row
+# changes.
 # Rows that name one property come first, so the common changes fail with a
 # message that says what changed: the trigger, the tokens, concurrency,
 # needs, if: and continue-on-error, persist-credentials, the order of the
@@ -17,9 +18,11 @@
 # It guards against an accidental change only, not against an author who
 # edits the workflow and this table together; review is the control for
 # that. It refuses a file yq cannot parse, a file with more than one
-# document, a duplicated key and a YAML merge key (<<, which actionlint
-# 1.7.12 reports GitHub Actions does not support), and a missing key, which
-# compares as null. Aliases are
+# document, a key written twice in one mapping (a key repeated through an
+# alias, or in a mapping with a non-default tag, is not seen here; actionlint,
+# which make actionlint runs first, reports duplicated keys too) and a YAML
+# merge key (<<, which actionlint 1.7.12 reports GitHub Actions does not
+# support), and a missing key, which compares as null. Aliases are
 # compared as their values: yq's JSON output resolves them (probed with yq
 # 4.54.3, with and without explode()).
 #
@@ -42,8 +45,9 @@ export LC_ALL=C
 # document as written.
 readonly YQ_PROGRAM='{"workflow": ., "duplicate_keys": [.. | select(tag == "!!map") | select((keys | length) != (keys | unique | length)) | path | join(".")], "merge_keys": [.. | select(key == "<<") | path | join(".")]}'
 
-# unversioned drops the version from a step's uses:, so a Dependabot bump of
-# an action needs no change here.
+# unversioned drops everything after the @ of a step's uses:, so a Dependabot
+# bump of an action needs no change here; a commit SHA or a branch name passes
+# too.
 readonly JQ_DEFS='def unversioned: if has("uses") then .uses |= sub("@.*$"; "") else . end;'
 
 # One row per pinned part: what it is, a jq filter on the workflow, and the
