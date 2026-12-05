@@ -1,0 +1,89 @@
+{
+  "scan": {
+    "id": 41,
+    "project_id": 7,
+    "status": "completed",
+    "status_reason": null,
+    "total_resources": 12,
+    "drifted_count": 3,
+    "records_new": null,
+    "records_resolved": null,
+    "coverage": {
+      "types_total": 4,
+      "types_checked": 4,
+      "types_failed": 0,
+      "types_unsupported": 0,
+      "data_sources_skipped": null
+    },
+    "failed_types": [],
+    "unsupported_types": null,
+    "duration_ms": null,
+    "started_at": null,
+    "finished_at": null
+  },
+  "waited": true,
+  "findings": {
+    "total": 3,
+    "records": [
+      {
+        "id": 0,
+        "resource_type": "aws_s3_bucket",
+        "resource_name": "logs",
+        "resource_id": null,
+        "region": null,
+        "drift_type": "modified",
+        "severity": "medium",
+        "changes": [
+          {
+            "field": "versioning",
+            "change_type": "",
+            "expected": "Enabled",
+            "actual": "Suspended"
+          }
+        ],
+        "detected_at": null,
+        "last_seen_at": null
+      },
+      {
+        "id": 0,
+        "resource_type": "aws_iam_role",
+        "resource_name": "ci",
+        "resource_id": null,
+        "region": null,
+        "drift_type": "modified",
+        "severity": "critical",
+        "changes": [
+          {
+            "field": "assume_role_policy",
+            "change_type": "",
+            "expected": "[redacted]",
+            "actual": "[redacted]"
+          }
+        ],
+        "detected_at": null,
+        "last_seen_at": null
+      },
+      {
+        "id": 0,
+        "resource_type": "aws_instance",
+        "resource_name": "web",
+        "resource_id": null,
+        "region": null,
+        "drift_type": "missing",
+        "severity": "low",
+        "changes": [
+          {
+            "field": "existence",
+            "change_type": "",
+            "expected": null,
+            "actual": "absent"
+          }
+        ],
+        "detected_at": null,
+        "last_seen_at": null
+      }
+    ]
+  },
+  "exit_code": 2,
+  "outcome": "drift_found"
+}

@@ -6,7 +6,11 @@
 # released, before anything is built: the tag must be a full release version
 # (vMAJOR.MINOR.PATCH, optionally -alpha.N, -beta.N or -rc.N), and the commit
 # it names must be the checked-out commit, the commit the run was started for,
-# and on origin/main. A moving tag such as v1 is never a release.
+# and on origin/main, and the action.yml of that commit must install this
+# version by default (its version input's default, read by
+# scripts/action-version.sh, must be the tag without its v), so the Action
+# of a release tag installs that release. A moving tag such as v1 is never a
+# release.
 #
 # Usage: scripts/release-tag.sh   (in the release workflow, after a checkout
 # with the whole history)
@@ -66,6 +70,14 @@ check_on_main() {
   esac
 }
 
+check_action_version() {
+  local tag="${1}" commit="${2}" scripts metadata default
+  scripts="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+  metadata="$(git cat-file blob "${commit}:action.yml")" || die "commit ${commit} has no action.yml; nothing is released"
+  default="$("${scripts}/action-version.sh" <<<"${metadata}")" || die "could not read the version input's default from action.yml; nothing is released"
+  [[ "${default}" == "${tag#v}" ]] || die "action.yml installs ${default} by default, not ${tag#v}; before tagging, set the default of the version input in action.yml to '${tag#v}' through a pull request, so the Action of ${tag} installs this release; nothing is released"
+}
+
 write_outputs() {
   local tag="${1}" outputs
   outputs="$(printf 'tag=%s\nversion=%s\n' "${tag}" "${tag#v}")"
@@ -87,8 +99,9 @@ main() {
   [[ "${tag_commit}" == "${run_commit}" ]] || die "tag ${tag} names ${tag_commit}, but the run was started for ${run_commit}; the tag moved, nothing is released"
   [[ "${head_commit}" == "${tag_commit}" ]] || die "the checkout is at ${head_commit}, not at the tag's commit ${tag_commit}"
   check_on_main "${tag_commit}"
+  check_action_version "${tag}" "${tag_commit}"
 
-  log "releasing ${tag} from ${tag_commit}, which is on origin/main"
+  log "releasing ${tag} from ${tag_commit}, which is on origin/main and whose action.yml installs it"
   write_outputs "${tag}"
 }
 

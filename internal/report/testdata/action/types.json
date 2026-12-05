@@ -1,0 +1,354 @@
+{
+  "scan": {
+    "id": 41,
+    "project_id": 7,
+    "status": "partial",
+    "status_reason": null,
+    "total_resources": 12,
+    "drifted_count": 1,
+    "records_new": null,
+    "records_resolved": null,
+    "coverage": {
+      "types_total": 46,
+      "types_checked": 1,
+      "types_failed": 23,
+      "types_unsupported": 22,
+      "data_sources_skipped": null
+    },
+    "failed_types": [
+      {
+        "type": "t0",
+        "reasons": [
+          "q0",
+          "q3",
+          "q6",
+          "q2",
+          "q5",
+          "q1",
+          "q4"
+        ]
+      },
+      {
+        "type": "t7",
+        "reasons": [
+          "q0",
+          "q3",
+          "q6",
+          "q2",
+          "q5",
+          "q1",
+          "q4"
+        ]
+      },
+      {
+        "type": "t14",
+        "reasons": [
+          "q0",
+          "q3",
+          "q6",
+          "q2",
+          "q5",
+          "q1",
+          "q4"
+        ]
+      },
+      {
+        "type": "t21",
+        "reasons": [
+          "q0",
+          "q3",
+          "q6",
+          "q2",
+          "q5",
+          "q1",
+          "q4"
+        ]
+      },
+      {
+        "type": "t5",
+        "reasons": [
+          "q0",
+          "q3",
+          "q6",
+          "q2",
+          "q5",
+          "q1",
+          "q4"
+        ]
+      },
+      {
+        "type": "t12",
+        "reasons": [
+          "q0",
+          "q3",
+          "q6",
+          "q2",
+          "q5",
+          "q1",
+          "q4"
+        ]
+      },
+      {
+        "type": "t19",
+        "reasons": [
+          "q0",
+          "q3",
+          "q6",
+          "q2",
+          "q5",
+          "q1",
+          "q4"
+        ]
+      },
+      {
+        "type": "t3",
+        "reasons": [
+          "q0",
+          "q3",
+          "q6",
+          "q2",
+          "q5",
+          "q1",
+          "q4"
+        ]
+      },
+      {
+        "type": "t10",
+        "reasons": [
+          "q0",
+          "q3",
+          "q6",
+          "q2",
+          "q5",
+          "q1",
+          "q4"
+        ]
+      },
+      {
+        "type": "t17",
+        "reasons": [
+          "q0",
+          "q3",
+          "q6",
+          "q2",
+          "q5",
+          "q1",
+          "q4"
+        ]
+      },
+      {
+        "type": "t1",
+        "reasons": [
+          "q0",
+          "q3",
+          "q6",
+          "q2",
+          "q5",
+          "q1",
+          "q4"
+        ]
+      },
+      {
+        "type": "t8",
+        "reasons": [
+          "q0",
+          "q3",
+          "q6",
+          "q2",
+          "q5",
+          "q1",
+          "q4"
+        ]
+      },
+      {
+        "type": "t15",
+        "reasons": [
+          "q0",
+          "q3",
+          "q6",
+          "q2",
+          "q5",
+          "q1",
+          "q4"
+        ]
+      },
+      {
+        "type": "t22",
+        "reasons": [
+          "q0",
+          "q3",
+          "q6",
+          "q2",
+          "q5",
+          "q1",
+          "q4"
+        ]
+      },
+      {
+        "type": "t6",
+        "reasons": [
+          "q0",
+          "q3",
+          "q6",
+          "q2",
+          "q5",
+          "q1",
+          "q4"
+        ]
+      },
+      {
+        "type": "t13",
+        "reasons": [
+          "q0",
+          "q3",
+          "q6",
+          "q2",
+          "q5",
+          "q1",
+          "q4"
+        ]
+      },
+      {
+        "type": "t20",
+        "reasons": [
+          "q0",
+          "q3",
+          "q6",
+          "q2",
+          "q5",
+          "q1",
+          "q4"
+        ]
+      },
+      {
+        "type": "t4",
+        "reasons": [
+          "q0",
+          "q3",
+          "q6",
+          "q2",
+          "q5",
+          "q1",
+          "q4"
+        ]
+      },
+      {
+        "type": "t11",
+        "reasons": [
+          "q0",
+          "q3",
+          "q6",
+          "q2",
+          "q5",
+          "q1",
+          "q4"
+        ]
+      },
+      {
+        "type": "t18",
+        "reasons": [
+          "q0",
+          "q3",
+          "q6",
+          "q2",
+          "q5",
+          "q1",
+          "q4"
+        ]
+      },
+      {
+        "type": "t2",
+        "reasons": [
+          "q0",
+          "q3",
+          "q6",
+          "q2",
+          "q5",
+          "q1",
+          "q4"
+        ]
+      },
+      {
+        "type": "t9",
+        "reasons": [
+          "q0",
+          "q3",
+          "q6",
+          "q2",
+          "q5",
+          "q1",
+          "q4"
+        ]
+      },
+      {
+        "type": "t16",
+        "reasons": [
+          "q0",
+          "q3",
+          "q6",
+          "q2",
+          "q5",
+          "q1",
+          "q4"
+        ]
+      }
+    ],
+    "unsupported_types": {
+      "types": [
+        "u0",
+        "u5",
+        "u10",
+        "u15",
+        "u20",
+        "u3",
+        "u8",
+        "u13",
+        "u18",
+        "u1",
+        "u6",
+        "u11",
+        "u16",
+        "u21",
+        "u4",
+        "u9",
+        "u14",
+        "u19",
+        "u2",
+        "u7",
+        "u12",
+        "u17"
+      ],
+      "truncated": false
+    },
+    "duration_ms": null,
+    "started_at": null,
+    "finished_at": null
+  },
+  "waited": true,
+  "findings": {
+    "total": 1,
+    "records": [
+      {
+        "id": 0,
+        "resource_type": "aws_s3_bucket",
+        "resource_name": "nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn",
+        "resource_id": null,
+        "region": null,
+        "drift_type": "ddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+        "severity": "low",
+        "changes": [
+          {
+            "field": "cut",
+            "change_type": "",
+            "expected": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\u0007yy",
+            "actual": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\u0007yy"
+          }
+        ],
+        "detected_at": null,
+        "last_seen_at": null
+      }
+    ]
+  },
+  "exit_code": 2,
+  "outcome": "drift_found"
+}

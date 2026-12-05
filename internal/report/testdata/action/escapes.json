@@ -1,0 +1,438 @@
+{
+  "scan": {
+    "id": 41,
+    "project_id": 7,
+    "status": "completed",
+    "status_reason": null,
+    "total_resources": 12,
+    "drifted_count": 10,
+    "records_new": null,
+    "records_resolved": null,
+    "coverage": {
+      "types_total": 4,
+      "types_checked": 4,
+      "types_failed": 0,
+      "types_unsupported": 0,
+      "data_sources_skipped": null
+    },
+    "failed_types": [],
+    "unsupported_types": null,
+    "duration_ms": null,
+    "started_at": null,
+    "finished_at": null
+  },
+  "waited": true,
+  "findings": {
+    "total": 10,
+    "records": [
+      {
+        "id": 0,
+        "resource_type": "aws_s3_bucket",
+        "resource_name": "escapes 0",
+        "resource_id": null,
+        "region": null,
+        "drift_type": "modified",
+        "severity": "low",
+        "changes": [
+          {
+            "field": "U+0000",
+            "change_type": "",
+            "expected": "a\u0000b",
+            "actual": "a\u0000b"
+          },
+          {
+            "field": "U+000B",
+            "change_type": "",
+            "expected": "a\u000bb",
+            "actual": "a\u000bb"
+          },
+          {
+            "field": "U+001F",
+            "change_type": "",
+            "expected": "a\u001fb",
+            "actual": "a\u001fb"
+          },
+          {
+            "field": "U+0020",
+            "change_type": "",
+            "expected": "a b",
+            "actual": "a b"
+          },
+          {
+            "field": "U+007E",
+            "change_type": "",
+            "expected": "a~b",
+            "actual": "a~b"
+          }
+        ],
+        "detected_at": null,
+        "last_seen_at": null
+      },
+      {
+        "id": 0,
+        "resource_type": "aws_s3_bucket",
+        "resource_name": "escapes 1",
+        "resource_id": null,
+        "region": null,
+        "drift_type": "modified",
+        "severity": "low",
+        "changes": [
+          {
+            "field": "U+007F",
+            "change_type": "",
+            "expected": "a\u007fb",
+            "actual": "a\u007fb"
+          },
+          {
+            "field": "U+0080",
+            "change_type": "",
+            "expected": "a\u0080b",
+            "actual": "a\u0080b"
+          },
+          {
+            "field": "U+0085",
+            "change_type": "",
+            "expected": "a\u0085b",
+            "actual": "a\u0085b"
+          },
+          {
+            "field": "U+009B",
+            "change_type": "",
+            "expected": "a\u009bb",
+            "actual": "a\u009bb"
+          },
+          {
+            "field": "U+009F",
+            "change_type": "",
+            "expected": "a\u009fb",
+            "actual": "a\u009fb"
+          }
+        ],
+        "detected_at": null,
+        "last_seen_at": null
+      },
+      {
+        "id": 0,
+        "resource_type": "aws_s3_bucket",
+        "resource_name": "escapes 2",
+        "resource_id": null,
+        "region": null,
+        "drift_type": "modified",
+        "severity": "low",
+        "changes": [
+          {
+            "field": "U+00A0",
+            "change_type": "",
+            "expected": "a\u00a0b",
+            "actual": "a\u00a0b"
+          },
+          {
+            "field": "U+00AC",
+            "change_type": "",
+            "expected": "a\u00acb",
+            "actual": "a\u00acb"
+          },
+          {
+            "field": "U+00AD",
+            "change_type": "",
+            "expected": "a\u00adb",
+            "actual": "a\u00adb"
+          },
+          {
+            "field": "U+00AE",
+            "change_type": "",
+            "expected": "a\u00aeb",
+            "actual": "a\u00aeb"
+          },
+          {
+            "field": "U+061B",
+            "change_type": "",
+            "expected": "a\u061bb",
+            "actual": "a\u061bb"
+          }
+        ],
+        "detected_at": null,
+        "last_seen_at": null
+      },
+      {
+        "id": 0,
+        "resource_type": "aws_s3_bucket",
+        "resource_name": "escapes 3",
+        "resource_id": null,
+        "region": null,
+        "drift_type": "modified",
+        "severity": "low",
+        "changes": [
+          {
+            "field": "U+061C",
+            "change_type": "",
+            "expected": "a\u061cb",
+            "actual": "a\u061cb"
+          },
+          {
+            "field": "U+061D",
+            "change_type": "",
+            "expected": "a\u061db",
+            "actual": "a\u061db"
+          },
+          {
+            "field": "U+180D",
+            "change_type": "",
+            "expected": "a\u180db",
+            "actual": "a\u180db"
+          },
+          {
+            "field": "U+180E",
+            "change_type": "",
+            "expected": "a\u180eb",
+            "actual": "a\u180eb"
+          },
+          {
+            "field": "U+180F",
+            "change_type": "",
+            "expected": "a\u180fb",
+            "actual": "a\u180fb"
+          }
+        ],
+        "detected_at": null,
+        "last_seen_at": null
+      },
+      {
+        "id": 0,
+        "resource_type": "aws_s3_bucket",
+        "resource_name": "escapes 4",
+        "resource_id": null,
+        "region": null,
+        "drift_type": "modified",
+        "severity": "low",
+        "changes": [
+          {
+            "field": "U+200A",
+            "change_type": "",
+            "expected": "a\u200ab",
+            "actual": "a\u200ab"
+          },
+          {
+            "field": "U+200B",
+            "change_type": "",
+            "expected": "a\u200bb",
+            "actual": "a\u200bb"
+          },
+          {
+            "field": "U+200D",
+            "change_type": "",
+            "expected": "a\u200db",
+            "actual": "a\u200db"
+          },
+          {
+            "field": "U+200E",
+            "change_type": "",
+            "expected": "a\u200eb",
+            "actual": "a\u200eb"
+          },
+          {
+            "field": "U+200F",
+            "change_type": "",
+            "expected": "a\u200fb",
+            "actual": "a\u200fb"
+          }
+        ],
+        "detected_at": null,
+        "last_seen_at": null
+      },
+      {
+        "id": 0,
+        "resource_type": "aws_s3_bucket",
+        "resource_name": "escapes 5",
+        "resource_id": null,
+        "region": null,
+        "drift_type": "modified",
+        "severity": "low",
+        "changes": [
+          {
+            "field": "U+2010",
+            "change_type": "",
+            "expected": "a\u2010b",
+            "actual": "a\u2010b"
+          },
+          {
+            "field": "U+2027",
+            "change_type": "",
+            "expected": "a\u2027b",
+            "actual": "a\u2027b"
+          },
+          {
+            "field": "U+2028",
+            "change_type": "",
+            "expected": "a\u2028b",
+            "actual": "a\u2028b"
+          },
+          {
+            "field": "U+2029",
+            "change_type": "",
+            "expected": "a\u2029b",
+            "actual": "a\u2029b"
+          },
+          {
+            "field": "U+202A",
+            "change_type": "",
+            "expected": "a\u202ab",
+            "actual": "a\u202ab"
+          }
+        ],
+        "detected_at": null,
+        "last_seen_at": null
+      },
+      {
+        "id": 0,
+        "resource_type": "aws_s3_bucket",
+        "resource_name": "escapes 6",
+        "resource_id": null,
+        "region": null,
+        "drift_type": "modified",
+        "severity": "low",
+        "changes": [
+          {
+            "field": "U+202E",
+            "change_type": "",
+            "expected": "a\u202eb",
+            "actual": "a\u202eb"
+          },
+          {
+            "field": "U+202F",
+            "change_type": "",
+            "expected": "a\u202fb",
+            "actual": "a\u202fb"
+          },
+          {
+            "field": "U+205F",
+            "change_type": "",
+            "expected": "a\u205fb",
+            "actual": "a\u205fb"
+          },
+          {
+            "field": "U+2060",
+            "change_type": "",
+            "expected": "a\u2060b",
+            "actual": "a\u2060b"
+          },
+          {
+            "field": "U+2066",
+            "change_type": "",
+            "expected": "a\u2066b",
+            "actual": "a\u2066b"
+          }
+        ],
+        "detected_at": null,
+        "last_seen_at": null
+      },
+      {
+        "id": 0,
+        "resource_type": "aws_s3_bucket",
+        "resource_name": "escapes 7",
+        "resource_id": null,
+        "region": null,
+        "drift_type": "modified",
+        "severity": "low",
+        "changes": [
+          {
+            "field": "U+2069",
+            "change_type": "",
+            "expected": "a\u2069b",
+            "actual": "a\u2069b"
+          },
+          {
+            "field": "U+206F",
+            "change_type": "",
+            "expected": "a\u206fb",
+            "actual": "a\u206fb"
+          },
+          {
+            "field": "U+2070",
+            "change_type": "",
+            "expected": "a\u2070b",
+            "actual": "a\u2070b"
+          },
+          {
+            "field": "U+FEFE",
+            "change_type": "",
+            "expected": "a\ufefeb",
+            "actual": "a\ufefeb"
+          },
+          {
+            "field": "U+FEFF",
+            "change_type": "",
+            "expected": "a\ufeffb",
+            "actual": "a\ufeffb"
+          }
+        ],
+        "detected_at": null,
+        "last_seen_at": null
+      },
+      {
+        "id": 0,
+        "resource_type": "aws_s3_bucket",
+        "resource_name": "escapes 8",
+        "resource_id": null,
+        "region": null,
+        "drift_type": "modified",
+        "severity": "low",
+        "changes": [
+          {
+            "field": "U+FF00",
+            "change_type": "",
+            "expected": "a\uff00b",
+            "actual": "a\uff00b"
+          },
+          {
+            "field": "U+FFF8",
+            "change_type": "",
+            "expected": "a\ufff8b",
+            "actual": "a\ufff8b"
+          },
+          {
+            "field": "U+FFF9",
+            "change_type": "",
+            "expected": "a\ufff9b",
+            "actual": "a\ufff9b"
+          },
+          {
+            "field": "U+FFFA",
+            "change_type": "",
+            "expected": "a\ufffab",
+            "actual": "a\ufffab"
+          },
+          {
+            "field": "U+FFFB",
+            "change_type": "",
+            "expected": "a\ufffbb",
+            "actual": "a\ufffbb"
+          }
+        ],
+        "detected_at": null,
+        "last_seen_at": null
+      },
+      {
+        "id": 0,
+        "resource_type": "aws_s3_bucket",
+        "resource_name": "escapes 9",
+        "resource_id": null,
+        "region": null,
+        "drift_type": "modified",
+        "severity": "low",
+        "changes": [
+          {
+            "field": "U+FFFC",
+            "change_type": "",
+            "expected": "a\ufffcb",
+            "actual": "a\ufffcb"
+          }
+        ],
+        "detected_at": null,
+        "last_seen_at": null
+      }
+    ]
+  },
+  "exit_code": 2,
+  "outcome": "drift_found"
+}

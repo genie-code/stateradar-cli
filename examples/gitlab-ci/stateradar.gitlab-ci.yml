@@ -1,0 +1,84 @@
+# A template, never run on GitLab: a drift check after Terraform applied on
+# the default branch, and a nightly one from a pipeline schedule.
+# docs/gitlab-ci.md explains the install path, the variables and the limits.
+#
+# CI/CD variables it reads: STATERADAR_API_TOKEN (masked and protected, the
+# project's machine API token) and STATERADAR_PROJECT_ID. The image tags are
+# examples; use the releases your project pins.
+stages:
+  - build
+  - apply
+  - drift
+
+variables:
+  STATERADAR_CLI_VERSION: v0.2.0
+
+# Builds the CLI from source with go install (not attested; see
+# docs/gitlab-ci.md). CGO_ENABLED=0 gives a static binary, so it runs in an
+# image with another C library than the Go image's.
+stateradar-cli:
+  stage: build
+  image: golang:1.27
+  variables:
+    CGO_ENABLED: "0"
+  script:
+    - GOBIN="${CI_PROJECT_DIR}/bin" go install "github.com/genie-code/stateradar-cli/cmd/stateradar@${STATERADAR_CLI_VERSION}"
+    - ./bin/stateradar version
+  artifacts:
+    paths:
+      - bin/stateradar
+    expire_in: 1 day
+  interruptible: true
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+    - if: $CI_PIPELINE_SOURCE == "schedule"
+
+# Stands for the job that applies your Terraform configuration.
+terraform-apply:
+  stage: apply
+  image:
+    name: hashicorp/terraform:1.14.6
+    entrypoint: [""]
+  script:
+    - terraform init -input=false
+    - terraform apply -input=false -auto-approve
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && $CI_PIPELINE_SOURCE != "schedule"
+
+drift-check-after-apply:
+  stage: drift
+  image:
+    name: hashicorp/terraform:1.14.6
+    entrypoint: [""]
+  needs:
+    - job: stateradar-cli
+      artifacts: true
+    - job: terraform-apply
+      artifacts: false
+  script:
+    - terraform init -input=false
+    - terraform state pull | ./bin/stateradar scan --wait --fail-on-drift
+  interruptible: true
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && $CI_PIPELINE_SOURCE != "schedule"
+
+# Exit code 2 (drift found) marks the job as allowed to fail, so the
+# pipeline shows the drift without failing; a failed scan (3) or an error (1)
+# still fails it.
+drift-check-nightly:
+  stage: drift
+  image:
+    name: hashicorp/terraform:1.14.6
+    entrypoint: [""]
+  needs:
+    - job: stateradar-cli
+      artifacts: true
+  script:
+    - terraform init -input=false
+    - terraform state pull | ./bin/stateradar scan --wait --fail-on-drift
+  allow_failure:
+    exit_codes:
+      - 2
+  interruptible: true
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "schedule"

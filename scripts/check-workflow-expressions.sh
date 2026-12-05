@@ -20,11 +20,13 @@
 # run key spelled another way (with an anchor or a tag, as an explicit key,
 # with escapes in a quoted name, or with a tab before the colon), a quoted
 # script whose next line starts at the key's column, a script reached through
-# a YAML alias, files it is not given
-# (the Makefile passes .github/workflows/*.yml and *.yaml, so a composite
-# action's action.yml elsewhere is not read), or code an action runs from an
-# input (actions/github-script). It guards against an accidental expression,
-# not against a determined author.
+# a YAML alias, files it is not given (the Makefile passes
+# .github/workflows/*.yml and *.yaml, the action's action.yml and
+# examples/github-actions/*.yml, and nothing else), or code an action runs
+# from an input (actions/github-script). The steps of a composite action's
+# action.yml carry their run key as a workflow step does, so the same reading
+# applies. It guards against an accidental expression, not against a
+# determined author.
 #
 # Requires: bash 4.4+ and awk.
 set -euo pipefail

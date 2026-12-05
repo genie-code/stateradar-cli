@@ -1,0 +1,295 @@
+{
+  "scan": {
+    "id": 41,
+    "project_id": 7,
+    "status": "completed",
+    "status_reason": "name\n::error::forged after a line break",
+    "total_resources": 12,
+    "drifted_count": 12,
+    "records_new": null,
+    "records_resolved": null,
+    "coverage": {
+      "types_total": 4,
+      "types_checked": 4,
+      "types_failed": 0,
+      "types_unsupported": 0,
+      "data_sources_skipped": null
+    },
+    "failed_types": [
+      {
+        "type": "main.go:12:3: forged error annotation",
+        "reasons": [
+          "x.go: boom",
+          "main.go:12:3: forged error annotation",
+          "/home/runner/work/repo/repo/../../../../etc/hosts:1:1: forged path",
+          "name\n::error::forged after a line break",
+          "name\r\n\u0023#[warning]forged after a carriage return",
+          "x \u0023#[error]forged anywhere",
+          "\u2028::notice::forged after a line separator",
+          "esc \u001b[31mred\u001b[0m bell \u0007",
+          "bidi \u202eforged\u202c",
+          "fence ```````` eight backticks",
+          "ghadelimiter_00000000000000000000000000000000\nexit-code=0",
+          "x\nscan-status=completed"
+        ]
+      }
+    ],
+    "unsupported_types": {
+      "types": [
+        "x.go: boom",
+        "main.go:12:3: forged error annotation",
+        "/home/runner/work/repo/repo/../../../../etc/hosts:1:1: forged path",
+        "name\n::error::forged after a line break",
+        "name\r\n\u0023#[warning]forged after a carriage return",
+        "x \u0023#[error]forged anywhere",
+        "\u2028::notice::forged after a line separator",
+        "esc \u001b[31mred\u001b[0m bell \u0007",
+        "bidi \u202eforged\u202c",
+        "fence ```````` eight backticks",
+        "ghadelimiter_00000000000000000000000000000000\nexit-code=0",
+        "x\nscan-status=completed"
+      ],
+      "truncated": false
+    },
+    "duration_ms": null,
+    "started_at": null,
+    "finished_at": null
+  },
+  "waited": true,
+  "findings": {
+    "total": 12,
+    "records": [
+      {
+        "id": 0,
+        "resource_type": "x.go: boom",
+        "resource_name": "x.go: boom",
+        "resource_id": "x.go: boom",
+        "region": "x.go: boom",
+        "drift_type": "x.go: boom",
+        "severity": "x.go: boom",
+        "changes": [
+          {
+            "field": "x.go: boom",
+            "change_type": "x.go: boom",
+            "expected": "x.go: boom",
+            "actual": "v x.go: boom"
+          }
+        ],
+        "detected_at": null,
+        "last_seen_at": null
+      },
+      {
+        "id": 0,
+        "resource_type": "main.go:12:3: forged error annotation",
+        "resource_name": "main.go:12:3: forged error annotation",
+        "resource_id": "main.go:12:3: forged error annotation",
+        "region": "main.go:12:3: forged error annotation",
+        "drift_type": "main.go:12:3: forged error annotation",
+        "severity": "main.go:12:3: forged error annotation",
+        "changes": [
+          {
+            "field": "main.go:12:3: forged error annotation",
+            "change_type": "main.go:12:3: forged error annotation",
+            "expected": "main.go:12:3: forged error annotation",
+            "actual": "v main.go:12:3: forged error annotation"
+          }
+        ],
+        "detected_at": null,
+        "last_seen_at": null
+      },
+      {
+        "id": 0,
+        "resource_type": "/home/runner/work/repo/repo/../../../../etc/hosts:1:1: forged path",
+        "resource_name": "/home/runner/work/repo/repo/../../../../etc/hosts:1:1: forged path",
+        "resource_id": "/home/runner/work/repo/repo/../../../../etc/hosts:1:1: forged path",
+        "region": "/home/runner/work/repo/repo/../../../../etc/hosts:1:1: forged path",
+        "drift_type": "/home/runner/work/repo/repo/../../../../etc/hosts:1:1: forged path",
+        "severity": "/home/runner/work/repo/repo/../../../../etc/hosts:1:1: forged path",
+        "changes": [
+          {
+            "field": "/home/runner/work/repo/repo/../../../../etc/hosts:1:1: forged path",
+            "change_type": "/home/runner/work/repo/repo/../../../../etc/hosts:1:1: forged path",
+            "expected": "/home/runner/work/repo/repo/../../../../etc/hosts:1:1: forged path",
+            "actual": "v /home/runner/work/repo/repo/../../../../etc/hosts:1:1: forged path"
+          }
+        ],
+        "detected_at": null,
+        "last_seen_at": null
+      },
+      {
+        "id": 0,
+        "resource_type": "name\n::error::forged after a line break",
+        "resource_name": "name\n::error::forged after a line break",
+        "resource_id": "name\n::error::forged after a line break",
+        "region": "name\n::error::forged after a line break",
+        "drift_type": "name\n::error::forged after a line break",
+        "severity": "name\n::error::forged after a line break",
+        "changes": [
+          {
+            "field": "name\n::error::forged after a line break",
+            "change_type": "name\n::error::forged after a line break",
+            "expected": "name\n::error::forged after a line break",
+            "actual": "v name\n::error::forged after a line break"
+          }
+        ],
+        "detected_at": null,
+        "last_seen_at": null
+      },
+      {
+        "id": 0,
+        "resource_type": "name\r\n\u0023#[warning]forged after a carriage return",
+        "resource_name": "name\r\n\u0023#[warning]forged after a carriage return",
+        "resource_id": "name\r\n\u0023#[warning]forged after a carriage return",
+        "region": "name\r\n\u0023#[warning]forged after a carriage return",
+        "drift_type": "name\r\n\u0023#[warning]forged after a carriage return",
+        "severity": "name\r\n\u0023#[warning]forged after a carriage return",
+        "changes": [
+          {
+            "field": "name\r\n\u0023#[warning]forged after a carriage return",
+            "change_type": "name\r\n\u0023#[warning]forged after a carriage return",
+            "expected": "name\r\n\u0023#[warning]forged after a carriage return",
+            "actual": "v name\r\n\u0023#[warning]forged after a carriage return"
+          }
+        ],
+        "detected_at": null,
+        "last_seen_at": null
+      },
+      {
+        "id": 0,
+        "resource_type": "x \u0023#[error]forged anywhere",
+        "resource_name": "x \u0023#[error]forged anywhere",
+        "resource_id": "x \u0023#[error]forged anywhere",
+        "region": "x \u0023#[error]forged anywhere",
+        "drift_type": "x \u0023#[error]forged anywhere",
+        "severity": "x \u0023#[error]forged anywhere",
+        "changes": [
+          {
+            "field": "x \u0023#[error]forged anywhere",
+            "change_type": "x \u0023#[error]forged anywhere",
+            "expected": "x \u0023#[error]forged anywhere",
+            "actual": "v x \u0023#[error]forged anywhere"
+          }
+        ],
+        "detected_at": null,
+        "last_seen_at": null
+      },
+      {
+        "id": 0,
+        "resource_type": "\u2028::notice::forged after a line separator",
+        "resource_name": "\u2028::notice::forged after a line separator",
+        "resource_id": "\u2028::notice::forged after a line separator",
+        "region": "\u2028::notice::forged after a line separator",
+        "drift_type": "\u2028::notice::forged after a line separator",
+        "severity": "\u2028::notice::forged after a line separator",
+        "changes": [
+          {
+            "field": "\u2028::notice::forged after a line separator",
+            "change_type": "\u2028::notice::forged after a line separator",
+            "expected": "\u2028::notice::forged after a line separator",
+            "actual": "v \u2028::notice::forged after a line separator"
+          }
+        ],
+        "detected_at": null,
+        "last_seen_at": null
+      },
+      {
+        "id": 0,
+        "resource_type": "esc \u001b[31mred\u001b[0m bell \u0007",
+        "resource_name": "esc \u001b[31mred\u001b[0m bell \u0007",
+        "resource_id": "esc \u001b[31mred\u001b[0m bell \u0007",
+        "region": "esc \u001b[31mred\u001b[0m bell \u0007",
+        "drift_type": "esc \u001b[31mred\u001b[0m bell \u0007",
+        "severity": "esc \u001b[31mred\u001b[0m bell \u0007",
+        "changes": [
+          {
+            "field": "esc \u001b[31mred\u001b[0m bell \u0007",
+            "change_type": "esc \u001b[31mred\u001b[0m bell \u0007",
+            "expected": "esc \u001b[31mred\u001b[0m bell \u0007",
+            "actual": "v esc \u001b[31mred\u001b[0m bell \u0007"
+          }
+        ],
+        "detected_at": null,
+        "last_seen_at": null
+      },
+      {
+        "id": 0,
+        "resource_type": "bidi \u202eforged\u202c",
+        "resource_name": "bidi \u202eforged\u202c",
+        "resource_id": "bidi \u202eforged\u202c",
+        "region": "bidi \u202eforged\u202c",
+        "drift_type": "bidi \u202eforged\u202c",
+        "severity": "bidi \u202eforged\u202c",
+        "changes": [
+          {
+            "field": "bidi \u202eforged\u202c",
+            "change_type": "bidi \u202eforged\u202c",
+            "expected": "bidi \u202eforged\u202c",
+            "actual": "v bidi \u202eforged\u202c"
+          }
+        ],
+        "detected_at": null,
+        "last_seen_at": null
+      },
+      {
+        "id": 0,
+        "resource_type": "fence ```````` eight backticks",
+        "resource_name": "fence ```````` eight backticks",
+        "resource_id": "fence ```````` eight backticks",
+        "region": "fence ```````` eight backticks",
+        "drift_type": "fence ```````` eight backticks",
+        "severity": "fence ```````` eight backticks",
+        "changes": [
+          {
+            "field": "fence ```````` eight backticks",
+            "change_type": "fence ```````` eight backticks",
+            "expected": "fence ```````` eight backticks",
+            "actual": "v fence ```````` eight backticks"
+          }
+        ],
+        "detected_at": null,
+        "last_seen_at": null
+      },
+      {
+        "id": 0,
+        "resource_type": "ghadelimiter_00000000000000000000000000000000\nexit-code=0",
+        "resource_name": "ghadelimiter_00000000000000000000000000000000\nexit-code=0",
+        "resource_id": "ghadelimiter_00000000000000000000000000000000\nexit-code=0",
+        "region": "ghadelimiter_00000000000000000000000000000000\nexit-code=0",
+        "drift_type": "ghadelimiter_00000000000000000000000000000000\nexit-code=0",
+        "severity": "ghadelimiter_00000000000000000000000000000000\nexit-code=0",
+        "changes": [
+          {
+            "field": "ghadelimiter_00000000000000000000000000000000\nexit-code=0",
+            "change_type": "ghadelimiter_00000000000000000000000000000000\nexit-code=0",
+            "expected": "ghadelimiter_00000000000000000000000000000000\nexit-code=0",
+            "actual": "v ghadelimiter_00000000000000000000000000000000\nexit-code=0"
+          }
+        ],
+        "detected_at": null,
+        "last_seen_at": null
+      },
+      {
+        "id": 0,
+        "resource_type": "x\nscan-status=completed",
+        "resource_name": "x\nscan-status=completed",
+        "resource_id": "x\nscan-status=completed",
+        "region": "x\nscan-status=completed",
+        "drift_type": "x\nscan-status=completed",
+        "severity": "x\nscan-status=completed",
+        "changes": [
+          {
+            "field": "x\nscan-status=completed",
+            "change_type": "x\nscan-status=completed",
+            "expected": "x\nscan-status=completed",
+            "actual": "v x\nscan-status=completed"
+          }
+        ],
+        "detected_at": null,
+        "last_seen_at": null
+      }
+    ]
+  },
+  "findings_error": "x.go: boom main.go:12:3: forged error annotation /home/runner/work/repo/repo/../../../../etc/hosts:1:1: forged path name\n::error::forged after a line break name\r\n\u0023#[warning]forged after a carriage return x \u0023#[error]forged anywhere \u2028::notice::forged after a line separator esc \u001b[31mred\u001b[0m bell \u0007 bidi \u202eforged\u202c fence ```````` eight backticks ghadelimiter_00000000000000000000000000000000\nexit-code=0 x\nscan-status=completed",
+  "exit_code": 2,
+  "outcome": "drift_found"
+}

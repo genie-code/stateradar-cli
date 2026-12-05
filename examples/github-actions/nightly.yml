@@ -1,0 +1,67 @@
+# A template, linted but never run: a nightly drift check that reports
+# drift without failing (fail-on-drift: 'false') and passes the action's
+# outputs to a later step through env:, never pasted into its script. It
+# uses the state-file input, which puts the state on the runner's disk for
+# the length of the job; the post-apply example pipes it instead. A failed
+# or cancelled scan (exit code 3) or an error (exit code 1) still fails the
+# job. docs/github-action.md explains the inputs, the outputs and the limits.
+#
+# Repository settings it reads: the secret STATERADAR_API_TOKEN (the
+# project's machine API token) and the variable STATERADAR_PROJECT_ID.
+name: Nightly drift check
+
+on:
+  schedule:
+    - cron: '17 3 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  drift-check:
+    name: Drift check
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      # terraform_wrapper: false keeps the wrapper of setup-terraform from
+      # copying Terraform's output, here the whole state, into step outputs.
+      - name: Set up Terraform
+        uses: hashicorp/setup-terraform@v4
+        with:
+          terraform_wrapper: false
+
+      # Sign in with read access to the state backend here.
+
+      - name: Pull the state
+        run: |
+          set -euo pipefail
+          umask 077
+          terraform init -input=false
+          terraform state pull >"${RUNNER_TEMP}/terraform.tfstate"
+
+      - name: Scan the state
+        id: scan
+        uses: genie-code/stateradar-cli@v0.2.0
+        with:
+          project-id: ${{ vars.STATERADAR_PROJECT_ID }}
+          api-token: ${{ secrets.STATERADAR_API_TOKEN }}
+          state-file: ${{ runner.temp }}/terraform.tfstate
+          fail-on-drift: 'false'
+
+      - name: Remove the state
+        if: always()
+        run: rm -f -- "${RUNNER_TEMP}/terraform.tfstate"
+
+      - name: Report drift
+        env:
+          OUTCOME: ${{ steps.scan.outputs.outcome }}
+          DRIFTED: ${{ steps.scan.outputs.drifted-count }}
+        run: |
+          printf 'StateRadar: outcome %s, %s resources drifted\n' "${OUTCOME}" "${DRIFTED}"

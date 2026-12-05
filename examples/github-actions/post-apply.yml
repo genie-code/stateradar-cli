@@ -1,0 +1,86 @@
+# A template, linted but never run: a drift check right after Terraform
+# applied. The drift-check job installs the CLI with the action (install-only,
+# so the state is piped and these steps do not write it to disk), then pipes
+# `terraform state pull` into `stateradar scan`. It needs read access to the
+# state backend only, not the credentials that apply. docs/github-action.md
+# explains the inputs, the permissions and the limits.
+#
+# Repository settings it reads: the secret STATERADAR_API_TOKEN (the
+# project's machine API token) and the variable STATERADAR_PROJECT_ID.
+name: Terraform apply
+
+on:
+  push:
+    branches: [ main ]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: terraform-apply
+  cancel-in-progress: false
+
+jobs:
+  apply:
+    name: Apply
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      # terraform_wrapper: false keeps the wrapper of setup-terraform from
+      # copying Terraform's output into step outputs.
+      - name: Set up Terraform
+        uses: hashicorp/setup-terraform@v4
+        with:
+          terraform_wrapper: false
+
+      # Sign in to your cloud and state backend here.
+
+      - name: Apply
+        run: |
+          terraform init -input=false
+          terraform apply -input=false -auto-approve
+
+  drift-check:
+    name: Drift check
+    needs: apply
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+
+    steps:
+      - name: Install the StateRadar CLI
+        uses: genie-code/stateradar-cli@v0.2.0
+        with:
+          install-only: 'true'
+
+      - name: Checkout code
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Set up Terraform
+        uses: hashicorp/setup-terraform@v4
+        with:
+          terraform_wrapper: false
+
+      # Sign in with read access to the state backend here.
+
+      # In a step of its own, so that only the scanning step gets the token.
+      - name: Initialize Terraform
+        run: terraform init -input=false
+
+      # Server text printed while a problem matcher is registered can become
+      # an annotation and more; docs/github-action.md says what to check
+      # about the setup actions of this job.
+      - name: Scan the applied state
+        env:
+          STATERADAR_API_TOKEN: ${{ secrets.STATERADAR_API_TOKEN }}
+          STATERADAR_PROJECT_ID: ${{ vars.STATERADAR_PROJECT_ID }}
+        run: |
+          set -euo pipefail
+          terraform state pull | stateradar scan --wait --fail-on-drift
