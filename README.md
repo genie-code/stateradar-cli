@@ -270,30 +270,35 @@ that guard, and neither was tried on a runner:
 - **Problem matchers.** The runner applies every problem matcher a job
   registered to each line a step prints that it does not run as a workflow
   command, and reports a match as an annotation. `actions/setup-go`
-  registers one by default (owner `go`). In a job that ran it before the
-  CLI, assume that any string from the server or from the state, in text or
-  in `--format json` output, can be printed in a line that matches: the
-  worst case is an error annotation with a message the server chose, which
-  can be attached to an existing file, line and column of the checkout. That
-  is a misleading annotation: it does not change the step's result and is
-  not code execution. The runner counts only a limited number of
-  annotations, but writes every matched line to the log as an error. The
-  guard cannot cover matcher patterns, and the CLI does not remove
-  matchers: a matcher stays registered for the rest of the job, so removing
-  `go` would also drop the job's own Go annotations in later steps. A
-  workflow can run the scan before `actions/setup-go` and similar actions,
-  or in a job of its own, and not print the report to the log again in the
-  same job (write `--format json` to a file). Read annotations as hints, not
-  as findings.
+  registers one by default (owner `go`). In a job where one is registered,
+  assume that any string from the server or from the state, in the report
+  or in the progress and error lines on standard error, can be printed in a
+  line that matches. The runner then takes a file name from the line and
+  tests whether that path exists, so assume it looks up a path the server
+  chose (on a Windows runner, possibly a network path), and it can attach an
+  error annotation with a message the server chose to an existing file,
+  line and column of a checkout of the repository. An annotation does not
+  change the step's result and is not code execution. The runner counts only
+  a limited number of annotations, but can write every matched line to the
+  log as an error. The guard cannot cover matcher patterns, and the CLI does
+  not remove matchers: a matcher stays registered for the rest of the job,
+  so removing `go` would also drop the job's own Go annotations in later
+  steps. The reliable mitigation is to run the scan in a job that registers
+  no problem matchers, since a matcher registered by any step of a job,
+  including an action's `pre` step, can apply to it. Where that is not
+  possible, `::remove-matcher owner=go::` before the scan is the workflow's
+  choice, at the cost described above. Read annotations as hints, not as
+  findings.
 - **What a script or action copies.** The guard covers what the binary
   writes. A step that copies the CLI's output or a server value into
   `GITHUB_OUTPUT`, `GITHUB_ENV`, `GITHUB_PATH`, `GITHUB_STEP_SUMMARY` or its
   own log lines must treat every such string as untrusted, since the guard
   does not cover it once it is decoded or copied, and must follow GitHub's
-  security hardening guidance for Actions on script injection, workflow
-  commands and environment files. Text output is for people and its values
-  are not faithful copies (for example, a line-leading `::` is printed
-  `\x3a:`); `--format json` is the machine interface.
+  guidance on script injection (secure use reference) and on workflow
+  commands and environment files (workflow commands reference). Text output
+  is for people and its values are not faithful copies (for example, a
+  line-leading `::` is printed `\x3a:`); `--format json` is the machine
+  interface.
 
 The state may hold secrets. StateRadar redacts drift values that are not on
 its disclosure list, and the CLI prints only what the API returns. Note that
