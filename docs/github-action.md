@@ -157,7 +157,8 @@ with `fail-on-drift: 'true'`) and 3 (the scan failed or was cancelled, or
 ended partial under the gate) fail the step. The outputs and the summary
 are written before it exits, and a later step with `if: always()` can read
 the outputs. To report drift without failing the job, set
-`fail-on-drift: 'false'`; exit codes 1 and 3 still fail it. To keep the job
+`fail-on-drift: 'false'`; exit codes 1 and 3 still fail it, and a partial
+scan passes. To keep the job
 going whatever happens, add `continue-on-error: true` to the step and read
 `steps.<id>.outputs.exit-code` in a later step.
 
@@ -264,7 +265,7 @@ Why `gh` 2.93.0: the install step runs `gh attestation verify` with the
 job's token. Up to 2.92.0 that command also sent the token to
 `tuf-repo.github.com`, which is not a GitHub API endpoint
 ([GHSA-8xvp-7hj6-mcj9](https://github.com/cli/cli/security/advisories/GHSA-8xvp-7hj6-mcj9),
-rated high). Releases from 2.49.0 up to 2.67.0 could also exit 0 although no
+rated high). Releases from 2.49.0 and before 2.67.0 could also exit 0 although no
 attestation of the expected type matched
 ([GHSA-fgw4-v983-mgp8](https://github.com/cli/cli/security/advisories/GHSA-fgw4-v983-mgp8)),
 and the step relies on that exit code. The step does not check the version
@@ -364,8 +365,8 @@ Terraform state instead of a state backend. Each trial workflow ran once.
   (`scripts/test-action.sh`).
 - An install of a locally built release archive of the CLI through the
   same scripts, and a run of that real binary through the scan step.
-- `action.yml` and the examples with actionlint, and the shape of
-  `action.yml` with a structural check.
+- The examples with actionlint, and the shape of `action.yml` with a
+  structural check.
 
 ### Not tried
 

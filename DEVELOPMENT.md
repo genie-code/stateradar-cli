@@ -121,7 +121,7 @@ the GitLab job is described in [docs/gitlab-ci.md](docs/gitlab-ci.md).
   with a random delimiter, and `action/sha256.sh` prints a file's sha256 with
   `sha256sum` or `shasum`.
 - `examples/github-actions/` and `examples/gitlab-ci/` hold templates. The
-  GitHub ones are linted by `make actionlint`; none is run.
+  GitHub ones are linted by `make actionlint`; no check runs them.
 - `scripts/check-action-metadata.sh` (in `make actionlint`) compares
   `action.yml`, as yq parses it, with a reviewed table: which step gets the
   token, the inputs and outputs, the steps' commands. It also refuses an
