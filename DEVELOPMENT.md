@@ -228,10 +228,15 @@ commit that is on `origin/main`.
 
    The last command must show the same commit for `v0.2.0^{}` and `v0^{}`
    (for a lightweight `v0.2.0`, its own line). `v0` stays on the 0.x line;
-   a `v1` tag starts with a 1.0 release. Moving `v0` on GitHub was not
-   tried, and neither was how the repository's tag ruleset on `v*` treats a
-   forced update of it: if the ruleset refuses it, the push fails and `v0`
-   stays where it was.
+   a `v1` tag starts with a 1.0 release.
+
+   The repository's tag ruleset on `v*` restricts creating and updating
+   `v0`. When `v0` was first made (December 2026), an organization admin
+   created it and then force-pushed a new tag object on the same commit:
+   the admin bypass let both through with a `Bypassed rule violations`
+   notice, and no release run started. Moving it to another commit was not
+   tried, and neither was a push without the bypass, which is expected to be
+   refused.
 
 ### What the workflow does
 
