@@ -1,4 +1,5 @@
-# A template, linted but never run: a drift check right after Terraform
+# A template, tried only with stand-ins for StateRadar and the state backend
+# (docs/github-action.md, "What was tried"): a drift check right after Terraform
 # applied. The drift-check job installs the CLI with the action (install-only,
 # so the state is piped and these steps do not write it to disk), then pipes
 # `terraform state pull` into `stateradar scan`. It needs read access to the

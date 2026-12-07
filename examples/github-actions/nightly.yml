@@ -1,4 +1,5 @@
-# A template, linted but never run: a nightly drift check that reports
+# A template, tried only with stand-ins for StateRadar and the state backend
+# (docs/github-action.md, "What was tried"): a nightly drift check that reports
 # drift without failing (fail-on-drift: 'false') and passes the action's
 # outputs to a later step through env:, never pasted into its script. It
 # uses the state-file input, which puts the state on the runner's disk for

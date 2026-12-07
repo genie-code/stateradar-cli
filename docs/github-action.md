@@ -8,7 +8,8 @@ scan or leaves the checked binary on `PATH` for your own steps.
 It is a composite action of two `bash` steps and uses no other action. Its
 scripts are in [`action/`](../action).
 
-None of this was tried on a GitHub runner: see [What was tried](#what-was-tried).
+What ran on GitHub-hosted runners, and what did not, is in
+[What was tried](#what-was-tried).
 
 ## Two ways to use it
 
@@ -52,7 +53,10 @@ exchange you get the outputs and the step summary below.
 Two complete templates are in [`examples/github-actions`](../examples/github-actions):
 a scan after a Terraform apply (piped) and a nightly scan from a schedule
 (state file, reports drift without failing). They are checked with
-actionlint and by this repository's tests, and were not run.
+actionlint and by this repository's tests. Both were also run once on
+GitHub, with changes for the trial: a fake API in the job, a local state
+file instead of a state backend, and a manual trigger where the post-apply
+example runs on a push.
 
 If you use `hashicorp/setup-terraform`, set `terraform_wrapper: false` in
 the job that scans. Its wrapper is on by default and copies the standard
@@ -105,6 +109,16 @@ from the server or from the state becomes an output.
 | `drifted-count`, `total-resources`, `findings-total` | Digits, at most 12 each. |
 | `report-file` | Path of the JSON report (`--format json`), in a directory the Action made under `RUNNER_TEMP` with mode 700. The runner empties `RUNNER_TEMP` at the end of the job. |
 
+`drift_found` is reported only with `fail-on-drift: 'true'`. With
+`'false'`, a scan that found drift has another outcome: `completed`,
+`partial`, `failed`, `cancelled`, or `error` when the drift records could
+not be read. So read `drifted-count` together with `outcome`:
+
+- a `drifted-count` above 0 means drift was found, whatever the outcome;
+- 0 with the outcome `completed` means the scan found no drift in what it
+  compared (resource types it does not support are not compared);
+- 0 with any other outcome, or an empty count, is not a clean result.
+
 When the CLI wrote no report the Action can read (exit code 1 before a scan
 result existed), only `exit-code` and `report-file` of the scan step's
 outputs are set. A number that is
@@ -141,8 +155,10 @@ describes the pattern.
 The scan step exits with the CLI's exit code, so 1 (an error), 2 (drift,
 with `fail-on-drift: 'true'`) and 3 (the scan failed or was cancelled, or
 ended partial under the gate) fail the step. The outputs and the summary
-are written before it exits. To report drift without failing the job, set
-`fail-on-drift: 'false'`; exit codes 1 and 3 still fail it. To keep the job
+are written before it exits, and a later step with `if: always()` can read
+the outputs. To report drift without failing the job, set
+`fail-on-drift: 'false'`; exit codes 1 and 3 still fail it, and a partial
+scan passes. To keep the job
 going whatever happens, add `continue-on-error: true` to the step and read
 `steps.<id>.outputs.exit-code` in a later step.
 
@@ -212,16 +228,15 @@ trust.
 The install step reads public data of this repository with the job's
 `github.token`: a release (`gh release download`) and the archive's
 attestation (`gh attestation verify`, which reads it from the GitHub API and
-refuses to run without a token). It writes nothing to GitHub, so the token
-needs no write permission. `permissions: contents: read`, as in the
-examples, is meant to be enough. That was not tried on a runner, and neither
-was `permissions: {}`. If the install step fails on the attestation lookup
-with `contents: read`, granting `attestations: read` to the job as well is
-the first thing to try; that is a suggestion, not documented behaviour, and
-it is untried too. GitHub's
-[attestations API reference](https://docs.github.com/en/rest/repos/attestations)
-says listing attestations needs read access to the repository and, with a
-fine-grained token, `attestations:read`.
+refuses to run without a token). It writes nothing to GitHub, and it needed
+no permission to be granted. In a private repository on github.com, the
+install and both checks passed in a job with `permissions: contents: read`,
+in a job with no `permissions:` block (the repository's default token was
+read-only), and in a job with `permissions: {}`, whose token had only
+`Metadata: read`. `attestations: read` was not needed. Organization or
+enterprise policies on the token were not tried.
+
+The examples keep `permissions: contents: read` for `actions/checkout`.
 
 The scan step uses no GitHub permission; it talks to StateRadar with the
 API token.
@@ -234,9 +249,28 @@ API token.
 - **Refused before any download:** Windows, any other OS or architecture,
   and GitHub Enterprise Server (`GITHUB_SERVER_URL` other than
   `https://github.com`).
-- **Self-hosted runners** need `bash`, `gh`, `jq` 1.6 or later, `tar` with
-  gzip, `sha256sum` or `shasum`, `od`, `tr`, `wc`, `mktemp`, `sort` and `ls`.
-  None was tried.
+- **Self-hosted runners** need `bash`, `gh` 2.93.0 or later, `jq` 1.6 or
+  later, `tar` with gzip, `sha256sum` or `shasum`, `od`, `tr`, `wc`,
+  `mktemp`, `sort` and `ls`. None was tried.
+- **Container jobs** (`container:`) need the same tools in the image, and CA
+  certificates. An `ubuntu:24.04` container with `ca-certificates`, `jq` and
+  `gh` from GitHub's own package repository worked, including a
+  `state-file` under `${{ runner.temp }}`. The plain `ubuntu:24.04` image
+  stops at the install step with `gh is required on the runner`. In a
+  container job your own `run:` steps default to `sh`, not `bash`: give a
+  step that uses `set -o pipefail`, such as the piped scan above,
+  `shell: bash`. The trial set `bash` for the whole job.
+
+Why `gh` 2.93.0: the install step runs `gh attestation verify` with the
+job's token. Up to 2.92.0 that command also sent the token to
+`tuf-repo.github.com`, which is not a GitHub API endpoint
+([GHSA-8xvp-7hj6-mcj9](https://github.com/cli/cli/security/advisories/GHSA-8xvp-7hj6-mcj9),
+rated high). Releases from 2.49.0 and before 2.67.0 could also exit 0 although no
+attestation of the expected type matched
+([GHSA-fgw4-v983-mgp8](https://github.com/cli/cli/security/advisories/GHSA-fgw4-v983-mgp8)),
+and the step relies on that exit code. The step does not check the version
+of `gh`, so keep it current on your own runners and images. The hosted
+images of the trial had `gh` 2.98.0 or later.
 
 ## Problem matchers
 
@@ -286,12 +320,42 @@ without a review on your side. A `v1` tag does not exist; one may follow
 after a 1.0 release.
 
 Setting `version` to an older or newer CLI release installs that release
-with the same checks. The Action's tests use made-up releases and a local
-build of the CLI; no published release was tried with it.
+with the same checks. Only `0.2.0` was installed on a runner; the Action's
+tests use made-up releases and a local build of the CLI.
 
 ## What was tried
 
-Tried, on a Linux machine and not on a runner:
+### On GitHub-hosted runners
+
+In December 2026 the Action at `v0.2.0` ran from a private repository on
+github.com (runner 2.338.2). Jobs that scanned used a fake API on
+`127.0.0.1` inside the job instead of a StateRadar deployment, and a local
+Terraform state instead of a state backend. Each trial workflow ran once.
+
+- On `ubuntu-22.04`, `ubuntu-24.04`, `ubuntu-24.04-arm`, `macos-15` and
+  `macos-15-intel`: scans of a state file that ended with no drift, with
+  drift, with a failed scan, with a refused upload and with hostile text
+  from the server, with the outputs checked after each; and `install-only`
+  followed by a piped `terraform state pull`. The `jq` of these images was
+  1.6, 1.7 or 1.8.2 and `gh` 2.98.0 or 2.106.0. On the macOS images the
+  `bash` on `PATH` was `/bin/bash` 3.2.57. Every image had `sha256sum`, so
+  the `shasum` fallback was not used.
+- Outputs were read by a later step after exit codes 1, 2 and 3 with
+  `continue-on-error: true`, and after exit code 2 with only `if: always()`.
+- Server text shaped like workflow commands (`::error::`, `##[error]`)
+  produced no annotation (the only error annotations were for the exit
+  codes), and the step summary showed the hostile text inside one code
+  block. This did not test [problem matchers](#problem-matchers).
+- With `STATERADAR_API_TOKEN` set for the whole job, the install step ran
+  and the scan step sent the `api-token` input.
+- `action/set-output.sh` wrote twelve awkward values (line breaks, lines
+  like a delimiter or a workflow command, `%0A`, carriage returns,
+  non-ASCII) that the runner read back byte for byte, and refused a value
+  holding its delimiter prefix.
+- The token permissions in [Permissions](#permissions), the container jobs
+  in [Runners](#runners), both examples, and `@v0`, which installed 0.2.0.
+
+### On a Linux machine only
 
 - The Action's scripts against a stand-in for `gh`, made-up release files
   built with `tar` and `sha256sum`, a stand-in binary that prints report
@@ -301,13 +365,11 @@ Tried, on a Linux machine and not on a runner:
   (`scripts/test-action.sh`).
 - An install of a locally built release archive of the CLI through the
   same scripts, and a run of that real binary through the scan step.
-- `action.yml` and the examples with actionlint, and the shape of
-  `action.yml` with a structural check.
+- The examples with actionlint, and the shape of `action.yml` with a
+  structural check.
 
-Not tried: any GitHub runner, hosted or self-hosted; macOS and bash 3.2 (the
-scripts avoid the bash 4 features that a test looks for, which is not a
-proof); `jq` older than the one on the test machine; the real
-`gh release download` and `gh attestation verify` from a runner, and the
-token permissions they need; how the runner handles the outputs of a
-composite action whose step failed; GitHub Enterprise Server; the moving
-`v0` tag.
+### Not tried
+
+Self-hosted runners; GitHub Enterprise Server; a real StateRadar deployment
+or state backend; a `version` other than 0.2.0; the `schedule` and `push`
+triggers of the examples; token policies of an organization or enterprise.

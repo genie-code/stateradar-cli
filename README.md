@@ -57,7 +57,10 @@ fails, a check included, stops the rest: the binary is unpacked and run
 only after both checks passed, and the shell stays open. The block works
 in bash and zsh. `gh attestation verify` reads the attestation from the GitHub API, so
 `gh` has to be signed in (`gh auth login`) or have `GH_TOKEN` set; it refuses
-to run otherwise. Where GNU `sha256sum` is missing, compare the output of
+to run otherwise. Use `gh` 2.93.0 or later: older releases can send your
+token to a host that is not the GitHub API during this command
+([GHSA-8xvp-7hj6-mcj9](https://github.com/cli/cli/security/advisories/GHSA-8xvp-7hj6-mcj9)).
+Where GNU `sha256sum` is missing, compare the output of
 `shasum -a 256 FILE` (macOS) or `Get-FileHash FILE` (PowerShell) with the
 archive's line in the checksums file.
 
@@ -263,8 +266,11 @@ collation ignores, so the guard also skips invisible format characters, such
 as a soft hyphen or a zero-width space, before and inside a prefix. `::`
 after other text, as in `2001:db8::1`, is printed as it is. The guard
 behaves the same in every environment, whether `GITHUB_ACTIONS` is set or
-not. It was tested against a model of the runner's parsing, not on a
-runner, and the log commands of other CI systems are not covered.
+not. It was tested against a model of the runner's parsing. On
+GitHub-hosted runners (2.338.2), server text with `::` commands and `##[`
+markers in the report and on standard error created no annotation; the
+skipping of invisible characters was not tried on a runner, and the log
+commands of other CI systems are not covered.
 
 Two more ways for server text to affect a GitHub Actions job are outside
 that guard, and neither was tried on a runner:

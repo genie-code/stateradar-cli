@@ -4,8 +4,8 @@ GitLab cannot run the GitHub Action, so a GitLab pipeline installs the CLI
 itself and runs it in a job of its own. A template is in
 [`examples/gitlab-ci/stateradar.gitlab-ci.yml`](../examples/gitlab-ci/stateradar.gitlab-ci.yml):
 a scan after Terraform applied on the default branch, and a nightly scan from
-a pipeline schedule. It was written against GitLab's CI/CD YAML reference
-and was not run on GitLab.
+a pipeline schedule. What ran on GitLab, and what did not, is in
+[What was tried](#what-was-tried).
 
 ## Installing the CLI
 
@@ -75,9 +75,19 @@ it, so the `stateradar-cli` build job and the apply job get
 `STATERADAR_API_TOKEN` too, unless the variable is limited to an
 environment. The template does not limit it; to keep the token to the
 scanning jobs, give the variable an environment scope and set that
-`environment:` on the two scanning jobs only; GitLab's environments page
-says that `action: verify` there gives a job the environment's variables
-without creating a deployment. That was not tried.
+`environment:` on the two scanning jobs only, with `action: verify`:
+
+```yaml
+environment:
+  name: stateradar
+  action: verify
+```
+
+With the variable scoped to `stateradar`, a job without that environment did
+not get the token, a job with it did, and GitLab recorded no deployment.
+This decides which jobs receive the variable. It does not protect the token
+from someone who can change `.gitlab-ci.yml` on a protected branch, since
+any job there can name the environment.
 
 ## The jobs
 
@@ -103,3 +113,25 @@ The CLI's guard is written against the workflow commands of GitHub's
 runner. How GitLab treats text in a job log (for example its markers for
 collapsible sections) was not examined, so treat the CLI's output there as
 untrusted text.
+
+## What was tried
+
+In December 2026 the template ran in a private project on gitlab.com with
+GitLab-hosted runners, with changes for the trial: a fake API on
+`127.0.0.1` inside each scanning job (which installed `python3` for it)
+instead of a StateRadar deployment, and a local Terraform state instead of a
+state backend. The pipelines were started through the API and by running a
+pipeline schedule by hand.
+
+- The CLI built in `golang:1.27` kept its executable bit through the
+  artifact and ran in `hashicorp/terraform:1.14.6`.
+- `drift-check-after-apply` passed with no drift and failed with exit code 2
+  on drift.
+- `drift-check-nightly` with drift (exit code 2) left the pipeline "passed
+  with warnings"; with a failed scan (exit code 3) the pipeline failed.
+- GitLab accepted a token of the real shape as a masked, protected variable.
+- The environment scope described under [Variables](#variables).
+
+Not tried: pipelines started by a push, a schedule started by its timer, a
+self-managed GitLab, a real StateRadar deployment or state backend, and the
+release archive instead of `go install`.

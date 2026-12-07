@@ -1,5 +1,6 @@
-# A template, never run on GitLab: a drift check after Terraform applied on
-# the default branch, and a nightly one from a pipeline schedule.
+# A template, tried only with stand-ins for StateRadar and the state backend
+# (docs/gitlab-ci.md, "What was tried"): a drift check after Terraform applied
+# on the default branch, and a nightly one from a pipeline schedule.
 # docs/gitlab-ci.md explains the install path, the variables and the limits.
 #
 # CI/CD variables it reads: STATERADAR_API_TOKEN (masked and protected, the
