@@ -110,9 +110,14 @@ from the server or from the state becomes an output.
 | `report-file` | Path of the JSON report (`--format json`), in a directory the Action made under `RUNNER_TEMP` with mode 700. The runner empties `RUNNER_TEMP` at the end of the job. |
 
 `drift_found` is reported only with `fail-on-drift: 'true'`. With
-`'false'`, the outcome of a scan that found drift follows the scan's status
-(`completed`, `partial`, `failed` or `cancelled`), so test `drifted-count`,
-not `outcome`, to see whether there is drift.
+`'false'`, a scan that found drift has another outcome: `completed`,
+`partial`, `failed`, `cancelled`, or `error` when the drift records could
+not be read. So read `drifted-count` together with `outcome`:
+
+- a `drifted-count` above 0 means drift was found, whatever the outcome;
+- 0 with the outcome `completed` means the scan found no drift in what it
+  compared (resource types it does not support are not compared);
+- 0 with any other outcome, or an empty count, is not a clean result.
 
 When the CLI wrote no report the Action can read (exit code 1 before a scan
 result existed), only `exit-code` and `report-file` of the scan step's
@@ -243,21 +248,28 @@ API token.
 - **Refused before any download:** Windows, any other OS or architecture,
   and GitHub Enterprise Server (`GITHUB_SERVER_URL` other than
   `https://github.com`).
-- **Self-hosted runners** need `bash`, `gh` 2.67.0 or later, `jq` 1.6 or
+- **Self-hosted runners** need `bash`, `gh` 2.93.0 or later, `jq` 1.6 or
   later, `tar` with gzip, `sha256sum` or `shasum`, `od`, `tr`, `wc`,
   `mktemp`, `sort` and `ls`. None was tried.
-- **Container jobs** (`container:`) need the same tools in the image. An
-  `ubuntu:24.04` container with `jq` and with `gh` from GitHub's own package
-  repository worked, including a `state-file` under `${{ runner.temp }}`.
-  The plain `ubuntu:24.04` image stops at the install step with `gh is
-  required on the runner`.
+- **Container jobs** (`container:`) need the same tools in the image, and CA
+  certificates. An `ubuntu:24.04` container with `ca-certificates`, `jq` and
+  `gh` from GitHub's own package repository worked, including a
+  `state-file` under `${{ runner.temp }}`. The plain `ubuntu:24.04` image
+  stops at the install step with `gh is required on the runner`. In a
+  container job your own `run:` steps default to `sh`, not `bash`: give a
+  step that uses `set -o pipefail`, such as the piped scan above,
+  `shell: bash`. The trial set `bash` for the whole job.
 
-Why `gh` 2.67.0: from 2.49.0 up to that release, `gh attestation verify`
-could exit 0 although no attestation of the expected type matched
+Why `gh` 2.93.0: the install step runs `gh attestation verify` with the
+job's token. Up to 2.92.0 that command also sent the token to
+`tuf-repo.github.com`, which is not a GitHub API endpoint
+([GHSA-8xvp-7hj6-mcj9](https://github.com/cli/cli/security/advisories/GHSA-8xvp-7hj6-mcj9),
+rated high). Releases from 2.49.0 up to 2.67.0 could also exit 0 although no
+attestation of the expected type matched
 ([GHSA-fgw4-v983-mgp8](https://github.com/cli/cli/security/advisories/GHSA-fgw4-v983-mgp8)),
-and the install step relies on its exit code. The step does not check the
-version of `gh`, so keep it current on your own runners and images. The
-hosted images of the trial had `gh` 2.98.0 or later.
+and the step relies on that exit code. The step does not check the version
+of `gh`, so keep it current on your own runners and images. The hosted
+images of the trial had `gh` 2.98.0 or later.
 
 ## Problem matchers
 
@@ -315,9 +327,9 @@ tests use made-up releases and a local build of the CLI.
 ### On GitHub-hosted runners
 
 In December 2026 the Action at `v0.2.0` ran from a private repository on
-github.com (runner 2.338.2), against a fake API on `127.0.0.1` inside each
-job instead of a StateRadar deployment, and a local Terraform state instead
-of a state backend. Each trial workflow ran once.
+github.com (runner 2.338.2). Jobs that scanned used a fake API on
+`127.0.0.1` inside the job instead of a StateRadar deployment, and a local
+Terraform state instead of a state backend. Each trial workflow ran once.
 
 - On `ubuntu-22.04`, `ubuntu-24.04`, `ubuntu-24.04-arm`, `macos-15` and
   `macos-15-intel`: scans of a state file that ended with no drift, with
@@ -329,8 +341,10 @@ of a state backend. Each trial workflow ran once.
   the `shasum` fallback was not used.
 - Outputs were read by a later step after exit codes 1, 2 and 3 with
   `continue-on-error: true`, and after exit code 2 with only `if: always()`.
-- The hostile text produced no annotation (the only error annotations were
-  for the exit codes), and the step summary showed it inside one code block.
+- Server text shaped like workflow commands (`::error::`, `##[error]`)
+  produced no annotation (the only error annotations were for the exit
+  codes), and the step summary showed the hostile text inside one code
+  block. This did not test [problem matchers](#problem-matchers).
 - With `STATERADAR_API_TOKEN` set for the whole job, the install step ran
   and the scan step sent the `api-token` input.
 - `action/set-output.sh` wrote twelve awkward values (line breaks, lines

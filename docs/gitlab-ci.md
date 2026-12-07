@@ -85,6 +85,9 @@ environment:
 
 With the variable scoped to `stateradar`, a job without that environment did
 not get the token, a job with it did, and GitLab recorded no deployment.
+This decides which jobs receive the variable. It does not protect the token
+from someone who can change `.gitlab-ci.yml` on a protected branch, since
+any job there can name the environment.
 
 ## The jobs
 
