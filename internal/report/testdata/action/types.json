@@ -4,6 +4,7 @@
     "project_id": 7,
     "status": "partial",
     "status_reason": null,
+    "warnings": [],
     "total_resources": 12,
     "drifted_count": 1,
     "records_new": null,

@@ -128,6 +128,7 @@ func actionReport(status string, drifted, exit int, outcome string, findings ...
 	r := Report{
 		Scan: Scan{
 			ID: 41, ProjectID: 7, Status: status, TotalResources: 12, DriftedCount: drifted,
+			Warnings:    []string{},
 			Coverage:    &Coverage{TypesTotal: 4, TypesChecked: 4, TypesFailed: ptr(0), TypesUnsupported: ptr(0)},
 			FailedTypes: []FailedType{},
 		},

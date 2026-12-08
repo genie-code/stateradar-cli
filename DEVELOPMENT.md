@@ -159,14 +159,16 @@ machine API token may call:
 
 - `POST /api/v1/drift/scan`: the upload, its multipart part and its error
   answers.
-- `GET /api/v1/scans/{id}`: the scan record, its statuses and reason codes.
+- `GET /api/v1/scans/{id}`: the scan record, its statuses, reason codes and
+  warning codes (`warnings`, which the upload's answer holds too).
 - `GET /api/v1/drift`: the drift record list.
 
 `internal/api` decodes them. It ignores unknown fields, so a newer server
 stays readable, but refuses a body that is not JSON, a field of the wrong
 type, an unknown scan status, or a missing count a verdict depends on: such
-an answer is an error (exit 1), never "no drift". An unknown reason code is
-printed as a code this version does not know. A change to these routes in
+an answer is an error (exit 1), never "no drift". An unknown reason or warning
+code is printed as a code this version does not know, and a record without
+`warnings`, as an older server sends it, has none. A change to these routes in
 the API needs this CLI checked in the same change.
 
 ## Releases

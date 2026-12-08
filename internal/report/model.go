@@ -26,10 +26,13 @@ type Report struct {
 
 // Scan is the scan record as the report shows it.
 type Scan struct {
-	ID              uint64       `json:"id"`
-	ProjectID       uint64       `json:"project_id"`
-	Status          string       `json:"status"`
-	StatusReason    *string      `json:"status_reason"`
+	ID           uint64  `json:"id"`
+	ProjectID    uint64  `json:"project_id"`
+	Status       string  `json:"status"`
+	StatusReason *string `json:"status_reason"`
+	// Warnings are the server's warning codes, all of them, empty when there
+	// is none. They change neither the outcome nor the exit code.
+	Warnings        []string     `json:"warnings"`
 	TotalResources  int          `json:"total_resources"`
 	DriftedCount    int          `json:"drifted_count"`
 	RecordsNew      *int         `json:"records_new"`
