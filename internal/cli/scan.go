@@ -126,6 +126,11 @@ func (s *scanRun) upload(ctx context.Context) (api.Scan, error) {
 	}
 	s.scanID, s.running, s.lastStatus = scan.ID, !api.Terminal(scan.Status), scan.Status
 	s.errs.say("scan %d: %s", scan.ID, scan.Status)
+	// Said here, not with the result: a run without --wait, one that stops
+	// early and a CI log of --format json show them too.
+	for _, line := range report.WarningLines(scan.Warnings) {
+		s.errs.say("warning: scan %d: %s", scan.ID, line)
+	}
 	return scan, nil
 }
 

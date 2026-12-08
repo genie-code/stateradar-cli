@@ -4,6 +4,7 @@
     "project_id": 7,
     "status": "completed",
     "status_reason": "name\n::error::forged after a line break",
+    "warnings": [],
     "total_resources": 12,
     "drifted_count": 12,
     "records_new": null,

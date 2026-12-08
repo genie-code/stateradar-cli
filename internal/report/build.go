@@ -11,6 +11,7 @@ func FromScan(scan api.Scan) Scan {
 		ID:              scan.ID,
 		ProjectID:       scan.ProjectID,
 		Status:          scan.Status,
+		Warnings:        nonNil(scan.Warnings),
 		TotalResources:  scan.TotalResources,
 		DriftedCount:    scan.DriftedCount,
 		RecordsNew:      scan.RecordsNew,

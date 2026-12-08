@@ -143,6 +143,26 @@ many more there are. Records someone acknowledged are not listed, but the
 scan still counts them as drift, so they can trip `--fail-on-drift`. Values
 are cut to 80 characters in text output.
 
+### Warnings
+
+The API can attach warnings to a scan whose upload looks wrong for the
+project:
+
+- `state_lineage_changed`: the state's lineage differs from that of the
+  project's last completed or partial scan that recorded one, usually because
+  it is the wrong state file for the project.
+- `state_serial_regressed`: the lineage is the same as that scan's but the
+  serial is lower, so the state may be an older copy.
+
+The CLI says each on standard error right after the upload
+(`warning: scan N: ...`), in either format and with or without `--wait`, and
+again if it uploads the state again after an interrupted scan. The text report
+repeats them as `warning: ...` lines. Both show at most 10 and then how many
+more there are; a code this version does not know is shown as the server sent
+it, cleaned and cut to 200 characters. The JSON report lists every code in
+`scan.warnings`, an empty array when there is none. A warning changes neither
+the outcome nor the exit code, `--fail-on-drift` included.
+
 ### Exit codes
 
 | Code | When |

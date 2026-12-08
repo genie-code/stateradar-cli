@@ -16,7 +16,10 @@ type Scan struct {
 	Status    string
 	// StatusReason is the fixed code of a failed or cancelled scan, "" when
 	// the record has none.
-	StatusReason   string
+	StatusReason string
+	// Warnings are the codes of what may be wrong with the uploaded state,
+	// none when the server sends none or does not know the field.
+	Warnings       []string
 	TotalResources int
 	DriftedCount   int
 	// RecordsNew and RecordsResolved are nil until the scan ended.
@@ -64,6 +67,7 @@ type wireScan struct {
 	ProjectID          *uint64          `json:"project_id"`
 	Status             *string          `json:"status"`
 	StatusReason       *string          `json:"status_reason"`
+	Warnings           []string         `json:"warnings"`
 	TotalResources     *int             `json:"total_resources"`
 	DriftedCount       *int             `json:"drifted_count"`
 	RecordsNew         *int             `json:"records_new"`
@@ -131,6 +135,7 @@ func (w *wireScan) validate() (Scan, error) {
 		ID:              *w.ID,
 		ProjectID:       *w.ProjectID,
 		Status:          *w.Status,
+		Warnings:        w.Warnings,
 		TotalResources:  *w.TotalResources,
 		DriftedCount:    *w.DriftedCount,
 		RecordsNew:      w.RecordsNew,

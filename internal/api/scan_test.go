@@ -5,6 +5,7 @@ package api
 
 import (
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -40,6 +41,38 @@ func TestDecodeScan_NullCoverage(t *testing.T) {
 	scan, err := DecodeScan([]byte(body), 7, 4)
 	if err != nil || scan.Coverage != nil || scan.UnsupportedTypes != nil || scan.StatusReason != ReasonInterrupted {
 		t.Errorf("decoded %+v, %v", scan, err)
+	}
+}
+
+func TestDecodeScan_Warnings(t *testing.T) {
+	record := func(field string) string {
+		return `{"success":true,"data":{"scan":{"id":4,"project_id":7,"status":"queued",` +
+			`"total_resources":0,"drifted_count":0` + field + `}}}`
+	}
+	tests := []struct {
+		name  string
+		field string
+		want  []string
+	}{
+		{"absent, as an older server sends it", "", nil},
+		{"null", `,"warnings":null`, nil},
+		{"empty", `,"warnings":[]`, nil},
+		{"codes, known or not", `,"warnings":["state_lineage_changed","added_later"]`, []string{"state_lineage_changed", "added_later"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			scan, err := DecodeScan([]byte(record(tt.field)), 7, 4)
+			if err != nil || !slices.Equal(scan.Warnings, tt.want) {
+				t.Errorf("warnings %q, error %v; want %q", scan.Warnings, err, tt.want)
+			}
+		})
+	}
+	for name, field := range map[string]string{"a string": `,"warnings":"x"`, "of numbers": `,"warnings":[1]`} {
+		t.Run(name, func(t *testing.T) {
+			if _, err := DecodeScan([]byte(record(field)), 7, 4); !errors.Is(err, ErrMalformed) {
+				t.Errorf("error %v, want ErrMalformed", err)
+			}
+		})
 	}
 }
 

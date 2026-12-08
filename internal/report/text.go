@@ -19,6 +19,7 @@ const (
 	maxShownChanges        = 20
 	maxShownFailedTypes    = 50
 	maxShownReasonsPerType = 10
+	maxShownWarnings       = 10
 )
 
 // severityOrder is the order findings are grouped in; any other severity the
@@ -43,6 +44,9 @@ func WriteText(w io.Writer, r Report) error {
 func writeScan(b *strings.Builder, r Report) {
 	s := r.Scan
 	fmt.Fprintf(b, "scan %d of project %d: %s\n", s.ID, s.ProjectID, Clean(s.Status, maxNameRunes))
+	for _, line := range WarningLines(s.Warnings) {
+		fmt.Fprintf(b, "warning: %s\n", line)
+	}
 	if !r.Waited {
 		b.WriteString("the scan runs in the background; pass --wait to wait for its result\n")
 		return

@@ -4,6 +4,7 @@
     "project_id": 7,
     "status": "failed",
     "status_reason": "interrupted",
+    "warnings": [],
     "total_resources": 12,
     "drifted_count": 0,
     "records_new": null,
