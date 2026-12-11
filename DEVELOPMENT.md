@@ -379,9 +379,10 @@ files in `.github/workflows`) and the images of `examples/gitlab-ci`.
 
 The release binaries are built with the Go inside the GoReleaser image,
 while `make vuln` in CI scans with the Go that `actions/setup-go` installs
-(`go-version` in `.github/workflows/ci.yml`). Nothing ties the two
-together, and a Go security release reaches the scan before it reaches a
-GoReleaser image. After a Go security release, bump the `goreleaser` line of
+(`go-version` in `.github/workflows/ci.yml`; with `check-latest: true` the
+newest patch of that version, not the copy on the runner image). Nothing ties
+the two together, and a Go security release can reach the scan before it
+reaches a GoReleaser image. After a Go security release, bump the `goreleaser` line of
 `tools/Dockerfile` by hand to a release built with it, run
 `make release-check`, and read the Go version the binary records with
 `go version -m` on the linux binary under
