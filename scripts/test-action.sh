@@ -29,10 +29,17 @@
 #   runs linux on amd64 or arm64 (otherwise the case says it was skipped).
 # - scripts/check-action-metadata.sh against copies of action.yml and the
 #   example workflows, each changed in one place.
-# - that the Makefile wires these checks (make -n).
+# - that the Makefile wires these checks (make -n), and what ci-local.sh runs,
+#   with a stand-in for make.
 # - that action/*.sh holds none of a list of bash 4 constructs, since the
 #   macOS runner images have bash 3.2. The list is not complete, and no
 #   bash 3.2 runs here.
+#
+# Every case but those of check-action-metadata.sh, which starts Docker, runs
+# in the sandbox of scripts/run-sandboxed.sh: this script starts itself again
+# there with --sandboxed. So a case that misses its stand-in for gh, or a
+# binary that falls back to its default address, finds no network and no
+# login of this machine.
 #
 # GITHUB_OUTPUT is read with a model of the runner's parsing of the file
 # (name=value lines, and name<<delimiter up to a line that is the
@@ -44,9 +51,10 @@
 #   VERSION   the version in its file names
 #   YQ_IMAGE  the image check-action-metadata.sh parses YAML with
 #
-# Run by make release-check and make action-check. Requires: bash 4.4+,
-# docker (daemon running), make, jq, tar with gzip, sha256sum, od, tr,
-# mktemp, sort, uname and grep.
+# Run by make release-check and make action-check from the repository root.
+# Requires: bash 4.4+, docker (daemon running), what run-sandboxed.sh
+# requires, make, jq, tar with gzip, sha256sum, od, tr, mktemp, sort, uname
+# and grep.
 set -euo pipefail
 
 if ((BASH_VERSINFO[0] < 4 || (BASH_VERSINFO[0] == 4 && BASH_VERSINFO[1] < 4))); then
@@ -1378,7 +1386,7 @@ test_metadata() {
 # otherwise pass unnoticed.
 test_wiring() {
   local image="${1}" plan want
-  run_in "${ROOT}" env -u MAKEFLAGS -u GNUMAKEFLAGS -u MAKEFILES make -n actionlint shellcheck release-check action-check
+  run_in "${ROOT}" env -u MAKEFLAGS -u GNUMAKEFLAGS -u MAKEFILES make -n actionlint shellcheck release-check action-check isolation-check test-isolated
   plan="${RUN_OUTPUT}"$'\n'
   for want in \
     "./scripts/check-workflow-expressions.sh .github/workflows/ci.yml .github/workflows/release.yml action.yml examples/github-actions/*.yml"$'\n' \
@@ -1387,7 +1395,9 @@ test_wiring() {
     "-color examples/github-actions/*.yml" \
     "--rcfile=.shellcheckrc scripts/*.sh action/*.sh" \
     "--mount type=bind,source=./action,target=/mnt/action,readonly" \
-    "./scripts/test-action.sh dist "; do
+    "./scripts/test-action.sh dist " \
+    "./scripts/check-isolation.sh ${image}"$'\n' \
+    "./scripts/run-isolated.sh go test -race -count=1 ./..."$'\n'; do
     if [[ "${plan}" != *"${want}"* ]]; then
       fail "the Makefile does not run '${want%$'\n'}'"
     fi
@@ -1396,6 +1406,45 @@ test_wiring() {
   if [[ "${RUN_OUTPUT}" != "2" ]]; then
     fail "the Makefile runs test-action.sh ${RUN_OUTPUT} times, expected in release-check and action-check"
   fi
+}
+
+# What ci-local.sh runs, seen by a stand-in for make: the proof of the
+# isolation first, the tests as test-isolated and never as test, every other
+# job by its own name, and none with the variable that turns the sandbox off
+# on a runner GitHub hosts. The other stand-ins are for tools it only looks
+# for, or asks for a version.
+test_local_ci() {
+  local dir="${WORK_DIR}/local-ci" bin="${WORK_DIR}/local-ci-bin" tool go_version got want=""
+  mkdir -p "${dir}/scripts" "${dir}/.github/workflows" "${bin}"
+  cp "${ROOT}/scripts/ci-local.sh" "${dir}/scripts/"
+  cp "${ROOT}/.github/workflows/ci.yml" "${dir}/.github/workflows/"
+  git init --quiet "${dir}"
+  git -C "${dir}" add .
+  git -C "${dir}" -c user.name=test -c user.email=test@example.com commit --quiet --message test
+  go_version="$(sed -nE "s/^ +go-version: '([0-9.]+)'.*/\\1/p" "${ROOT}/.github/workflows/ci.yml" | sort -u)"
+  for tool in docker bwrap; do
+    printf '#!/bin/sh\n' >"${bin}/${tool}"
+  done
+  printf '#!/bin/sh\necho go%s\n' "${go_version}" >"${bin}/go"
+  cat >"${bin}/make" <<'STAND_IN'
+#!/bin/sh
+echo "$* RUNNER_ENVIRONMENT=${RUNNER_ENVIRONMENT-unset}" >>"${0%/*}/made"
+[ "$1" != "${FAILING_TARGET:-}" ]
+STAND_IN
+  chmod +x "${bin}"/*
+  expect_ok "ci-local.sh with a stand-in for make" "${dir}" \
+    env PATH="${bin}:${PATH}" GITHUB_ACTIONS=true RUNNER_ENVIRONMENT=github-hosted scripts/ci-local.sh
+  for tool in isolation-check actionlint lint release-check shellcheck test-isolated vuln; do
+    want+="${tool} RUNNER_ENVIRONMENT=unset"$'\n'
+  done
+  got="$(cat -- "${bin}/made")"$'\n'
+  if [[ "${got}" != "${want}" ]]; then
+    fail "ci-local.sh ran make ${got//$'\n'/, }expected ${want//$'\n'/, }"
+  fi
+  for tool in isolation-check test-isolated; do
+    expect_refused "ci-local.sh when make ${tool} fails" "make ${tool} failed" "${dir}" \
+      env PATH="${bin}:${PATH}" FAILING_TARGET="${tool}" scripts/ci-local.sh
+  done
 }
 
 # Constructs bash 3.2 does not have, which the macOS runner images run the
@@ -1409,16 +1458,12 @@ test_bash32() {
   fi
 }
 
-main() {
-  [[ "$#" -eq 3 ]] || die "usage: scripts/test-action.sh DIST VERSION YQ_IMAGE"
-  local dist version="${2}" image="${3}"
-  dist="$(cd "${1}" && pwd)"
-  ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-  ACTION_DIR="${ROOT}/action"
-  FIXTURES="${ROOT}/internal/report/testdata/action"
-  ACTION_VERSION="$("${ROOT}/scripts/action-version.sh" <"${ROOT}/action.yml")"
-  trap cleanup EXIT
-  WORK_DIR="$(mktemp -d)"
+# The cases that run inside the sandbox, whose tree is at /src.
+sandboxed_cases() {
+  local dist="${1}" version="${2}" image="${3}"
+  [[ "${ROOT}" == "/src" || ("${GITHUB_ACTIONS:-}" == "true" && "${RUNNER_ENVIRONMENT:-}" == "github-hosted") ]] ||
+    die "these cases run only through scripts/run-sandboxed.sh"
+  dist="$(cd "${dist}" && pwd)"
   BIN_DIR="${WORK_DIR}/bin"
   mkdir -p "${BIN_DIR}"
   write_fake_gh
@@ -1441,15 +1486,37 @@ main() {
   test_scan_types
   test_scan_refusals
   test_real_binary "${dist}" "${version}"
-  test_metadata "${image}"
   test_version_references
   test_wiring "${image}"
+  test_local_ci
   test_bash32
+}
+
+main() {
+  local sandboxed="" what="action metadata"
+  if [[ "${1:-}" == "--sandboxed" ]]; then
+    sandboxed=1
+    what="action"
+    shift
+  fi
+  [[ "$#" -eq 3 ]] || die "usage: scripts/test-action.sh DIST VERSION YQ_IMAGE"
+  ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+  ACTION_DIR="${ROOT}/action"
+  FIXTURES="${ROOT}/internal/report/testdata/action"
+  ACTION_VERSION="$("${ROOT}/scripts/action-version.sh" <"${ROOT}/action.yml")"
+  trap cleanup EXIT
+  WORK_DIR="$(mktemp -d)"
+  if [[ -n "${sandboxed}" ]]; then
+    sandboxed_cases "$@"
+  else
+    "${ROOT}/scripts/run-sandboxed.sh" bash scripts/test-action.sh --sandboxed "$@"
+    test_metadata "${3}"
+  fi
 
   if [[ "${FAILURES}" -ne 0 ]]; then
     die "${FAILURES} case(s) failed"
   fi
-  log "all ${CASES} action cases passed"
+  log "all ${CASES} ${what} cases passed"
 }
 
 main "$@"

@@ -1,4 +1,4 @@
-.PHONY: build test lint vuln fmt-check actionlint shellcheck release-check action-check release-dist ci-local clean
+.PHONY: build test test-isolated isolation-check lint vuln fmt-check actionlint shellcheck release-check action-check release-dist ci-local clean
 
 # Every tool image is named once, by version tag, in tools/Dockerfile, which
 # Dependabot reads (it does not read a Makefile). tool_image takes the stage
@@ -24,6 +24,18 @@ build:
 # -count=1 so every run tests again instead of replaying a cached result.
 test:
 	go test -race -count=1 ./...
+
+# The same tests on a copy of the working tree in a container with no network,
+# no home directory and no variable of the caller. For part of them, or
+# to run the CLI: scripts/run-isolated.sh go run ./cmd/stateradar version
+test-isolated:
+	./scripts/run-isolated.sh go test -race -count=1 ./...
+
+# Proves that run-isolated.sh and run-sandboxed.sh isolate, against a
+# listener an ordinary container and this machine reach. ci-local runs it
+# first.
+isolation-check:
+	./scripts/check-isolation.sh $(YQ_IMAGE)
 
 # The pinned release image, which CI runs too, so a local run lints with the
 # same golangci-lint and the same Go. It gets no network, no capabilities and
