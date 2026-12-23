@@ -114,7 +114,7 @@ or a device is refused. Flags go before the STATEFILE.
 | Flag | Environment | Meaning |
 |------|-------------|---------|
 | `--project ID` | `STATERADAR_PROJECT_ID` | The project to scan (required). |
-| `--api-url URL` | `STATERADAR_API_URL` | The StateRadar address, default `https://app.stateradar.io`; the CLI adds `/api/v1`. |
+| `--api-url URL` | `STATERADAR_API_URL` | The StateRadar address, default `https://app.stateradar.io` when neither is given; an empty one is an error. The CLI adds `/api/v1`. |
 | `--token-file PATH` | | Read the API token from the first line of this regular file instead of `STATERADAR_API_TOKEN`. |
 | `--wait` | | Wait for the scan to end and report its result. |
 | `--fail-on-drift` | | With `--wait`: exit 2 when the scan found drift. |
@@ -126,6 +126,16 @@ only, with `https`; plain `http` is accepted only for loopback addresses,
 such as `localhost`, `127.0.0.1` and `::1`; the name `localhost` is resolved
 by the system, so use `127.0.0.1` where that matters. A URL with user
 information, a query or a fragment is refused.
+
+The token and the state are sent to the API URL, so an empty one does not
+select the default. With `--api-url ""`, or without the flag and with
+`STATERADAR_API_URL` set but empty, the scan stops with exit code 1 before it
+reads the state or sends anything. To use the default, leave the flag out and
+the variable unset. An empty variable does not matter when `--api-url` gives an
+address. This changed after `v0.2.0`: releases up to and including `v0.2.0`
+take an empty API URL for one that is not given and can send the token and the
+state to the default address, so with those make sure that the value is not
+empty.
 
 [`env.example`](env.example) lists the environment variables with their
 formats and defaults. The CLI reads them from its environment only and loads

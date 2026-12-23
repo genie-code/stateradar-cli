@@ -25,10 +25,12 @@ only, never written to disk, and never printed.
 Flags:
   --project ID          the project to scan (or STATERADAR_PROJECT_ID)
   --api-url URL         the StateRadar deployment (or STATERADAR_API_URL;
-                        default https://app.stateradar.io). The API is under
-                        /api/v1 of it. https is required; plain http is
-                        accepted only for loopback addresses, such as
-                        localhost, 127.0.0.1 and ::1, for local development.
+                        default https://app.stateradar.io when neither is
+                        given). An empty address is an error and does not
+                        select the default. The API is under /api/v1 of it.
+                        https is required; plain http is accepted only for
+                        loopback addresses, such as localhost, 127.0.0.1
+                        and ::1, for local development.
   --token-file PATH     read the API token from the first line of PATH, a
                         regular file (otherwise STATERADAR_API_TOKEN). There
                         is no flag that takes the token itself: command

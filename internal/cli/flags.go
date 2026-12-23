@@ -15,8 +15,10 @@ import (
 // checked in config.go, so that no error repeats a value: a mistyped command
 // line can hold a token or a URL with a password.
 type scanFlags struct {
-	project     string
-	apiURL      string
+	project string
+	// apiURL is nil when the flag was not given, which differs from an empty
+	// address: see deploymentAddress.
+	apiURL      *string
 	tokenFile   string
 	timeout     string
 	format      string
@@ -39,7 +41,10 @@ func scanFlagSet(f *scanFlags) *flag.FlagSet {
 	fs.SetOutput(io.Discard)
 	fs.Usage = func() {}
 	fs.StringVar(&f.project, "project", "", "")
-	fs.StringVar(&f.apiURL, "api-url", "", "")
+	fs.Func("api-url", "", func(value string) error {
+		f.apiURL = &value
+		return nil
+	})
 	fs.StringVar(&f.tokenFile, "token-file", "", "")
 	fs.StringVar(&f.timeout, "timeout", "", "")
 	fs.StringVar(&f.format, "format", "", "")

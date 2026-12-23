@@ -23,7 +23,7 @@ inputs:
   state-file:
     description: Path of the state file an earlier step wrote (for example with terraform state pull). Required unless install-only is 'true'.
   api-url:
-    description: The StateRadar address. Empty means the CLI's default, https://app.stateradar.io, or STATERADAR_API_URL when the job sets it.
+    description: The StateRadar address. Empty or left out means STATERADAR_API_URL when the job sets it, else the CLI's default, https://app.stateradar.io.
   fail-on-drift:
     description: "'true' fails the step with exit code 2 when the scan found drift; 'false' reports drift and passes."
     default: 'true'

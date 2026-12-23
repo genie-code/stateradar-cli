@@ -72,7 +72,7 @@ output of each `terraform` command into step outputs, which for
 | `project-id` | | The project to scan, digits. Required for a scan, refused with `install-only: 'true'`. |
 | `api-token` | | The project's machine API token. Pass it from a secret. Required for a scan, refused with `install-only: 'true'`. |
 | `state-file` | | Path of a regular, readable state file. Required for a scan, refused with `install-only: 'true'`. |
-| `api-url` | | The StateRadar address; empty means the CLI's default or `STATERADAR_API_URL`. |
+| `api-url` | | The StateRadar address. Empty or left out: `STATERADAR_API_URL` when the job sets it, else the CLI's default, `https://app.stateradar.io`. |
 | `fail-on-drift` | `'true'` | `'true'` fails the step with exit code 2 when the scan found drift. |
 | `timeout` | `'15m'` | Bound for the whole scan: a whole number and `s`, `m` or `h`, at most five digits. |
 
@@ -93,6 +93,20 @@ as literal values or repository variables, not from event data or
 `workflow_dispatch` inputs: `api-url` decides where the token is sent,
 `version` can select an older attested release, and `state-file` names the
 file that is uploaded.
+
+**For a deployment other than the default, make sure that `api-url` is not
+empty.** The Action treats an empty `api-url` like one that was left out, and
+GitHub's
+[contexts reference](https://docs.github.com/en/actions/reference/workflows-and-actions/contexts)
+says that a configuration variable that has not been set gives an empty
+string. So with `api-url: ${{ vars.NAME }}`, no such variable and no
+`STATERADAR_API_URL` in the job, the scan sends the token and the state to the
+default address. A literal address in the workflow avoids that.
+
+A `STATERADAR_API_URL` that is set but empty stops the scan with an error in
+CLI releases after `v0.2.0`, and selects the default address in releases up to
+and including `v0.2.0`. This applies when `api-url` is empty or left out, and
+to your own step after `install-only` when it passes no `--api-url`.
 
 ## Outputs
 

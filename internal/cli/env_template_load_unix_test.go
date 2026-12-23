@@ -56,8 +56,14 @@ func (l endpointLoad) problem() string {
 	if err != nil {
 		return fmt.Sprintf("the shell cannot load env.example: %v", err)
 	}
-	flags := scanFlags{project: itoa(testProject), apiURL: l.flag}
-	cfg, err := resolveScanConfig(flags, func(name string) string { return loaded[name] })
+	flags := scanFlags{project: itoa(testProject)}
+	if l.flag != "" {
+		flags.apiURL = &l.flag
+	}
+	cfg, err := resolveScanConfig(flags, func(name string) (string, bool) {
+		value, set := loaded[name]
+		return value, set
+	})
 	if err != nil {
 		return fmt.Sprintf("with env.example loaded: %v", err)
 	}
@@ -80,9 +86,10 @@ func writeTemplate(t *testing.T, content string) string {
 	return dir
 }
 
-// A dedicated deployment's address must survive loading the template: without
-// it the CLI sends the token and the state to the default deployment. Only the
-// selection is checked, so no request is made whatever it selects.
+// A dedicated deployment's address must survive loading the template: an active
+// line would replace it, an empty one stopping the scan and one with the
+// default sending the token and the state there. Only the selection is checked,
+// so no request is made whatever it selects.
 func TestEnvTemplateLoad_KeepsTheSelectedEndpoint(t *testing.T) {
 	const (
 		root      = "../.."
@@ -97,9 +104,6 @@ func TestEnvTemplateLoad_KeepsTheSelectedEndpoint(t *testing.T) {
 		{"the template sets none", endpointLoad{dir: root, want: defaultAPIURL}},
 		{"the flag wins", endpointLoad{dir: root, exported: other, flag: dedicated, want: dedicated}},
 		{"an address set in the copy wins", endpointLoad{dir: writeTemplate(t, envAPIURL+"="+dedicated+"\n"), exported: other, want: dedicated}},
-		// The defect the commented line avoids, which the first case must be
-		// able to see.
-		{"an active empty line loses it", endpointLoad{dir: writeTemplate(t, envAPIURL+"=\n"), exported: dedicated, want: defaultAPIURL}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -110,7 +114,8 @@ func TestEnvTemplateLoad_KeepsTheSelectedEndpoint(t *testing.T) {
 	}
 }
 
-// The test above prints what problem returns, so that must not repeat a value
+// Each way a template can lose the address, which the test above must be able to
+// see. That test prints what problem returns, so problem must not repeat a value
 // whatever is wrong with the template.
 func TestEnvTemplateLoad_ProblemsRepeatNoValue(t *testing.T) {
 	const (
@@ -121,7 +126,9 @@ func TestEnvTemplateLoad_ProblemsRepeatNoValue(t *testing.T) {
 		name, content, want string
 	}{
 		{"another address", envAPIURL + "=https://" + value + ".example.com\n", "another address is selected, want " + dedicated},
-		{"the default address", envAPIURL + "=\n", "the default address is selected, want " + dedicated},
+		{"the default address", envAPIURL + "=" + defaultAPIURL + "\n", "the default address is selected, want " + dedicated},
+		// What the template's commented line avoids.
+		{"an active empty line", envAPIURL + "=\n", "with env.example loaded: " + envAPIURL + " is set but empty"},
 		{"user information", envAPIURL + "=https://user:" + value + "@example.com\n", "must not hold user information"},
 		{"not a URL", envAPIURL + "=" + value + "\n", "not an absolute URL"},
 		{"a query", envAPIURL + "=https://example.com?x=" + value + "\n", "must not hold a query"},
