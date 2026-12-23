@@ -198,8 +198,7 @@ a test, outside `testdata`, `vendor`, nested modules and names starting with
   count);
 - an active line names a variable no source has, or one listed already;
 - a line is not blank, a comment or `NAME=value`, with `NAME` in capital
-  letters and no space before the `=` (`export` and other shell or dotenv
-  syntax are refused, and quotes are part of the value);
+  letters and no space before the `=` (an `export` prefix is refused);
 - a variable whose name holds `TOKEN`, `SECRET`, `PASSWORD` or `KEY` has a
   value, or a value holds both `://` and `@` (credentials in a URL), on an
   active line or on a commented one of the form `# NAME=value`.
@@ -212,6 +211,9 @@ What it does not check:
   while its name stays in the sources;
 - defaults, descriptions, required or optional, formats, or which of a flag
   and a variable wins;
+- shell syntax in a value: the check takes the text after `=` as it stands,
+  quotes included, while a shell that loads a copy of the template interprets
+  quotes, expansions and command substitutions;
 - the Action's scripts and CI YAML, the GitLab template included;
 - secrets in general: it is not a secret scanner.
 
