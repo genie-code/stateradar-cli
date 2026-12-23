@@ -11,15 +11,17 @@
 # The commit is checked out into a temporary worktree, so uncommitted changes
 # and untracked files play no part, just as in CI. Every CI job runs exactly
 # one step of its own, `make <job>`; the script runs the same targets in the
-# worktree, and refuses a ci.yml whose job list or run steps differ from what
-# it mirrors, so a job added to CI without a local counterpart fails here
-# instead of going unchecked. It reads only ci.yml: the release workflow is
-# checked by make actionlint and make release-check (DEVELOPMENT.md).
+# worktree, except that the tests run as `make test-isolated`, in a container
+# with no network, after `make isolation-check` showed that it isolates. It
+# refuses a ci.yml whose job list or run steps differ from what it mirrors,
+# so a job added to CI without a local counterpart fails here instead of
+# going unchecked. It reads only ci.yml: the release workflow is checked by
+# make actionlint and make release-check (DEVELOPMENT.md).
 #
 # Requires: bash 4.4+, git, go, make, docker (daemon running), awk, sed,
 # sort, cut, paste, mktemp, jq (make actionlint and release-check), and for
-# make release-check tar, zip, unzip, sha256sum, od and tr (the latter two
-# for the Action's tests).
+# make release-check bwrap (Linux only), GNU tar, zip, unzip, sha256sum, od
+# and tr (the latter two for the Action's tests).
 set -euo pipefail
 
 # Checked first, in syntax bash 3.2 (the macOS default) still parses, so an
@@ -64,7 +66,7 @@ cleanup() {
 
 check_prerequisites() {
   local tool
-  for tool in git go make docker awk sed sort cut paste mktemp jq tar zip unzip sha256sum od tr; do
+  for tool in git go make docker awk sed sort cut paste mktemp jq bwrap tar zip unzip sha256sum od tr; do
     command -v "${tool}" >/dev/null || die "${tool} is required"
   done
   docker info --format '{{.ServerVersion}}' >/dev/null || die "the docker daemon is not reachable"
@@ -120,20 +122,21 @@ check_go_version() {
 }
 
 # Runs make without the variables GNU make takes as its own configuration,
-# which CI never sets and which can turn a failing target into a pass.
+# which CI never sets and which can turn a failing target into a pass, and
+# without the variable that says this is a runner GitHub hosts, where
+# scripts/run-sandboxed.sh runs its command without a sandbox.
 run_make() {
-  env -u MAKEFLAGS -u GNUMAKEFLAGS -u MAKEFILES -u .SHELLFLAGS make "$@"
+  env -u MAKEFLAGS -u GNUMAKEFLAGS -u MAKEFILES -u .SHELLFLAGS -u RUNNER_ENVIRONMENT make "$@"
 }
 
-run_job() {
-  local job="${1}"
+run_target() {
   cd "${WORK_DIR}/src"
-  run_make "${job}"
+  run_make "${1}"
 }
 
 main() {
   local requested="${1:-HEAD}"
-  local commit job git_vars git_local_vars
+  local commit job target git_vars git_local_vars
 
   # Run from a linked worktree or a hook, git exports GIT_DIR and friends
   # pointing at that worktree; githooks(5) says to clear them before working
@@ -157,10 +160,14 @@ main() {
 
   check_jobs_mirrored
   check_go_version
-  for job in "${MIRRORED_JOBS[@]}"; do
-    CURRENT_STEP="make ${job}"
+  for job in isolation-check "${MIRRORED_JOBS[@]}"; do
+    target="${job}"
+    if [[ "${job}" == "test" ]]; then
+      target="test-isolated"
+    fi
+    CURRENT_STEP="make ${target}"
     log "${CURRENT_STEP}"
-    (run_job "${job}")
+    (run_target "${target}")
   done
   CURRENT_STEP=""
   log "all CI checks passed for ${commit:0:12}"

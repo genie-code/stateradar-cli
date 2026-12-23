@@ -26,6 +26,11 @@
 #   binary that reports the wrong version, an archive of each target with an
 #   extra file, and archives holding a symlink.
 #
+# The cases of the scripts that start no container run in the sandbox of
+# scripts/run-sandboxed.sh, where this script starts itself again with
+# --sandboxed: no network and no gh login is there should a case of
+# publish-release.sh miss its stand-in.
+#
 # Usage: scripts/test-release-scripts.sh DIST VERSION IMAGE YQ_IMAGE
 #   DIST      GoReleaser's dist of a snapshot build that passed
 #             check-release-dist.sh and check-release-binary.sh
@@ -33,8 +38,9 @@
 #   IMAGE     the image check-release-binary.sh runs the binary in
 #   YQ_IMAGE  the image check-release-workflow.sh parses the workflow with
 #
-# Run by make release-check. Requires: bash 4.4+, git 2.32+, docker (daemon
-# running), jq, tar, zip, unzip, sha256sum, mktemp and sort.
+# Run by make release-check from the repository root. Requires: bash 4.4+, git
+# 2.32+, docker (daemon running), what run-sandboxed.sh requires, jq, tar,
+# zip, unzip, sha256sum, mktemp and sort.
 set -euo pipefail
 
 if ((BASH_VERSINFO[0] < 4 || (BASH_VERSINFO[0] == 4 && BASH_VERSINFO[1] < 4))); then
@@ -968,6 +974,12 @@ repack() {
 }
 
 main() {
+  local sandboxed="" what="release check"
+  if [[ "${1:-}" == "--sandboxed" ]]; then
+    sandboxed=1
+    what="release script"
+    shift
+  fi
   [[ "$#" -eq 4 ]] || die "usage: scripts/test-release-scripts.sh DIST VERSION IMAGE YQ_IMAGE"
   local dist version="${2}" image="${3}" yq_image="${4}"
   dist="$(cd "${1}" && pwd)"
@@ -975,18 +987,25 @@ main() {
   trap cleanup EXIT
   WORK_DIR="$(mktemp -d)"
 
-  test_release_tag
-  test_action_version
-  test_check_dist
-  test_publish
-  test_workflow_expressions
-  test_release_workflow "${yq_image}"
-  test_check_binary "${dist}" "${version}" "${image}"
+  if [[ -n "${sandboxed}" ]]; then
+    # The sandbox has the tree at /src.
+    [[ "${SCRIPTS_DIR}" == "/src/scripts" || "${RUNNER_ENVIRONMENT:-}" == "github-hosted" ]] ||
+      die "these cases run only through scripts/run-sandboxed.sh"
+    test_release_tag
+    test_action_version
+    test_check_dist
+    test_publish
+    test_workflow_expressions
+  else
+    "${SCRIPTS_DIR}/run-sandboxed.sh" bash scripts/test-release-scripts.sh --sandboxed "$@"
+    test_release_workflow "${yq_image}"
+    test_check_binary "${dist}" "${version}" "${image}"
+  fi
 
   if [[ "${FAILURES}" -ne 0 ]]; then
     die "${FAILURES} case(s) failed"
   fi
-  log "all ${CASES} release script cases passed"
+  log "all ${CASES} ${what} cases passed"
 }
 
 main "$@"

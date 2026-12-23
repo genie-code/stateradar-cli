@@ -20,6 +20,8 @@ way reports the module version Go recorded, or `dev`.
 
 ```bash
 make test           # go test -race -count=1 ./...
+make test-isolated  # the same in a container with no network, no credentials
+make isolation-check # proof that the isolation holds
 make lint           # golangci-lint, pinned image
 make vuln           # govulncheck, pinned version
 make fmt-check      # gofmt
@@ -32,21 +34,25 @@ make ci-local       # every CI check, on a clean checkout of HEAD
 
 Every target needs awk and a readable `tools/Dockerfile`: make takes the tool
 images from it when it starts (see "Tool versions"), so a malformed file stops
-every target, not only the Docker ones. `test`, `vuln` and `fmt-check` run
-the Go toolchain. `lint`, `actionlint`, `shellcheck` and `release-check` need
-Docker: they run pinned images, with
+every target, not only the Docker ones. `test`, `test-isolated`, `vuln` and
+`fmt-check` run the Go toolchain (`test-isolated` only to ask its version).
+`test-isolated` and `isolation-check` need Docker and GNU tar. `lint`,
+`actionlint`, `shellcheck` and `release-check` need Docker: they run pinned images, with
 no network and the sources mounted read-only, so a local run checks with the
 same releases as CI. `actionlint` and `release-check` also need jq and bash
 4.4 or later, and `release-check` needs zip, unzip, tar, sha256sum, od, tr
 and git 2.32 or later besides (its tests set `GIT_CONFIG_GLOBAL`, which git reads
-since 2.32). `make ci-local` needs all of these; before it starts it checks
+since 2.32), and, except on a runner GitHub hosts, bubblewrap (`bwrap`),
+which exists for Linux only ([Isolated runs](#isolated-runs)). `isolation-check`
+needs it too. `make ci-local` needs all of these; before it starts it checks
 the bash version and that each tool is installed, not the git version.
 
 `make ci-local` checks out `HEAD` into a temporary worktree, so uncommitted
 changes play no part in what it checks (a malformed uncommitted
 `tools/Dockerfile` still stops it, since make reads that file before the
 script starts), and it refuses a `.github/workflows/ci.yml` whose jobs or run
-steps it does not mirror. It
+steps it does not mirror. It runs the tests as `make test-isolated`, after
+`make isolation-check`. It
 reads only `ci.yml`: when CI gains a job, add it to `scripts/ci-local.sh` in
 the same change.
 
@@ -87,6 +93,62 @@ runs the release scripts' guard cases, and last the Action's tests (see
 CI runs on pull requests to `main` and `develop` only. The release workflow
 runs on pushed tags that look like release versions (see
 [Releases](#releases)).
+
+### Isolated runs
+
+The CLI's default address is the production deployment, so a run that loses
+its `--api-url` in a test, or by hand, sends its request there. `make test`
+and a binary started directly run as you, with your network, home directory
+and environment. Automated agents and reviewers use the isolated ways
+instead:
+
+```bash
+make test-isolated
+scripts/run-isolated.sh go test -race -run TestScan ./internal/cli/
+scripts/run-isolated.sh go run ./cmd/stateradar version
+```
+
+- `scripts/run-isolated.sh` runs a command in a container of the official
+  `golang` image of this machine's exact Go release, with no network
+  interface but its own loopback.
+- `scripts/run-sandboxed.sh` runs a command with this machine's programs in a
+  bubblewrap sandbox without a network. `scripts/test-action.sh` and
+  `scripts/test-release-scripts.sh` start themselves in it for every case
+  that does not start Docker itself, so the Action's scripts, the release
+  scripts and the snapshot's real binary run there. Without bubblewrap they
+  fail. On a runner GitHub hosts (`GITHUB_ACTIONS` is `true` and
+  `RUNNER_ENVIRONMENT` is `github-hosted`) they run without the sandbox: that
+  machine exists for one job.
+
+Both give the command a read-only copy of the working tree at `/src`
+(`scripts/export-tree.sh`: tracked files and untracked ones git does not
+ignore), a writable `/tmp` and only the variables `scripts/isolated-entry.sh`
+lists; to set another, start the command with `env NAME=value`. The home
+directory, `.git`, the sockets of this machine and the variables of the
+caller are not there. Files and directories named `.env`, `.env.*`, `*.env`,
+`*.env.*`, `.envrc` or `.envrc.*` are left out by name even when git tracks them;
+`env.example` stays. A file under any other name that git does not ignore is
+copied, whatever it holds. The sandbox also sees `/usr` and `dist/`, both
+read-only.
+
+Before the command starts, `scripts/isolated-entry.sh` checks from the inside
+that `lo` is the only interface, that there is no route, that a connection to
+a literal outside address is refused as unreachable, that there is no mount
+it does not know, that there are no capabilities, and that the source holds
+no `.git` and no file with one of the names above. Anything else ends the run
+before the command.
+
+`make isolation-check` (`scripts/check-isolation.sh`) starts a listener on a
+literal address in a container, checks that an ordinary container and this
+machine reach it, and that the same probe gets the kernel's "Network is
+unreachable" through both scripts and sees none of the files and variables
+planted for it. It then runs `isolated-entry.sh` in containers that lack one
+part of the isolation each, which must all be refused. It needs no other host.
+
+This guards against mistakes, not against code written to escape a container
+or a sandbox, and nothing stops a test or a binary from being started without
+it. `make vuln` and the check scripts that start Docker run directly on this
+machine.
 
 ### Shell scripts
 
@@ -132,7 +194,8 @@ the GitLab job is described in [docs/gitlab-ci.md](docs/gitlab-ci.md).
   `genie-code/stateradar-cli@vX.Y.Z` in `README.md` or `docs/` and a
   `STATERADAR_CLI_VERSION` in the GitLab template that is not the `version`
   default.
-- `scripts/test-action.sh` (in `make release-check` and `make action-check`)
+- `scripts/test-action.sh` (in `make release-check` and `make action-check`,
+  sandboxed as [Isolated runs](#isolated-runs) says)
   runs the scripts against a stand-in for `gh`, made-up release files and a
   stand-in binary, installs and runs the snapshot's real linux binary from
   `dist/` when the machine is linux on amd64 or arm64, runs
