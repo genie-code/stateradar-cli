@@ -193,6 +193,8 @@ func TestEnvTemplateProblems(t *testing.T) {
 		{"optional twice", all + address, "env.example:4: STATERADAR_API_URL is listed twice"},
 		{"active, then optional", all + "#" + project, "env.example:4: STATERADAR_PROJECT_ID is listed twice"},
 		{"optional, then active", all + "STATERADAR_API_URL=\n", "env.example:4: STATERADAR_API_URL is listed twice"},
+		{"twice, with a value", all + "STATERADAR_API_URL=https://" + secret + ".example.com\n", "env.example:4: STATERADAR_API_URL is listed twice"},
+		{"unknown, with a value", all + "STATERADAR_OLD=" + secret + "\n", "STATERADAR_OLD is named by no Go source"},
 		{"secret value", "STATERADAR_API_TOKEN=" + secret + "\n" + project + address, "STATERADAR_API_TOKEN is a secret"},
 		{"TOKEN in a comment", all + "# STATERADAR_API_TOKEN=" + secret, "STATERADAR_API_TOKEN is a secret"},
 		{"SECRET in a comment", all + "# STATERADAR_CLIENT_SECRET=" + secret, "STATERADAR_CLIENT_SECRET is a secret"},
