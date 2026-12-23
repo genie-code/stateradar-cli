@@ -154,7 +154,7 @@ text, with bash and git only, and refuses any other layout.
 
 ## The API contract
 
-The CLI reads the StateRadar API's answers on three of the four routes a
+The CLI reads the StateRadar API's answers on three of the five routes a
 machine API token may call:
 
 - `POST /api/v1/drift/scan`: the upload, its multipart part and its error
@@ -163,6 +163,10 @@ machine API token may call:
   warning codes (`warnings`, which the upload's answer holds too).
 - `GET /api/v1/drift`: the drift record list.
 
+The CLI does not call the other two: `GET /api/v1/drift/{id}`, and
+`POST /api/v1/scans/{id}/cancel`, which a token may use only for a scan it
+started itself.
+
 `internal/api` decodes them. It ignores unknown fields, so a newer server
 stays readable, but refuses a body that is not JSON, a field of the wrong
 type, an unknown scan status, or a missing count a verdict depends on: such
@@ -170,6 +174,84 @@ an answer is an error (exit 1), never "no drift". An unknown reason or warning
 code is printed as a code this version does not know, and a record without
 `warnings`, as an older server sends it, has none. A change to these routes in
 the API needs this CLI checked in the same change.
+
+## Environment variables
+
+Every variable of the CLI starts with `STATERADAR_`: it runs inside CI jobs,
+where a shorter name could collide with another tool's. The names are
+constants in `internal/cli/config.go`, and the CLI reads them through
+`Environment.LookupEnv`. [`env.example`](env.example) is their template. A
+change that adds, renames or removes a variable, or changes its meaning,
+default, format or whether it is required, changes `env.example` in the same
+change, with the README's flag table and the help text in
+`internal/cli/usage.go` where they name it. Generic operating-system and SDK
+variables are not listed there.
+
+A required variable has an active `NAME=value` line, with an empty value for
+the token. An optional one is written `#NAME=value`, with no space after the
+`#` and none in the value, so that loading a copy of the template leaves a
+value the shell already holds alone. That matters most for
+`STATERADAR_API_URL`: an active empty line would replace the address of a
+dedicated deployment, and without `--api-url` the CLI would send the token and
+the state to the default one. An emptied token or project only makes a scan
+stop with an error before it sends anything, unless a flag supplies it. Any
+other comment, `# NAME=value` included, is prose and declares nothing.
+
+`TestEnvTemplate` (`internal/cli/env_template_test.go`, part of `go test
+./...`) compares the template with the Go sources. It takes as a variable
+every string literal that is a `STATERADAR_` name as a whole (capital
+letters, digits and `_`), in any `.go` file under the module root that is not
+a test, outside `testdata`, `vendor`, nested modules and names starting with
+`.` or `_`. It fails when:
+
+- a variable has neither an active line nor a `#NAME=value` one;
+- a variable in `requiredNames` has no active line;
+- either kind of line names a variable no source has, or one listed already;
+- a line is not blank, a comment or `NAME=value`, with `NAME` in capital
+  letters and no space before the `=` (an `export` prefix is refused);
+- a variable whose name holds `TOKEN`, `SECRET`, `PASSWORD` or `KEY` has a
+  value, or a value holds both `://` and `@` (credentials in a URL), on an
+  active line or on a commented one, `#NAME=value` or `# NAME=value`.
+
+`requiredNames`, in the same file, lists the variables that resolving a scan's
+configuration and reading its token need when no flag replaces them.
+`TestRequiredNamesAreWhatAScanNeeds` calls those two steps,
+`resolveScanConfig` and `readToken`, and fails when they need a variable the
+list lacks or do not need one it holds. It runs no scan, so it does not see a
+requirement enforced anywhere else.
+
+`TestEnvTemplateLoad_KeepsTheSelectedEndpoint`
+(`env_template_load_unix_test.go`, built on Unix only) loads the template in a
+shell and checks which address `resolveScanConfig` then selects: an exported
+one, the default when none is exported, and the one of `--api-url` over an
+exported one. It makes no request.
+
+Other tests of `internal/cli` do run scans. `loopback_only_test.go` makes
+`http.DefaultTransport`, which the client clones, refuse every address that is
+not a loopback IP address while that package's tests run, so a scan that
+selected another address does not reach it. This covers that transport in that
+package only.
+
+What `TestEnvTemplate` does not cover:
+
+- names without the prefix, built by concatenation or formatting, or read by
+  a dependency;
+- that a literal it found is really read, or that a variable is still read
+  while its name stays in the sources;
+- defaults, descriptions, formats, or which of a flag and a variable wins;
+- an optional variable written as an active line; for `STATERADAR_API_URL` the
+  endpoint test above fails then;
+- shell syntax in a value: the check takes the text after `=` as it stands,
+  quotes included, while a shell that loads a copy of the template interprets
+  quotes, expansions and command substitutions;
+- the Action's scripts and CI YAML, the GitLab template included;
+- secrets in general: it is not a secret scanner. What it prints holds no value
+  and no refused line, but it does hold names as the lines spell them: capital
+  letters, digits and `_` before a `=` are shown whatever they are.
+
+Review is the control for those. Do not give a source file a name that
+matches `*.env.*`, such as `load.env.go`: git ignores it as an environment
+file, so it would be built on your machine and never committed.
 
 ## Releases
 

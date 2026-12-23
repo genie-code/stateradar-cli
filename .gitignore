@@ -24,8 +24,10 @@ go.work.sum
 # Environment files
 .env
 .env.*
-!.env.example
+*.env
+*.env.*
 .envrc
+.envrc.*
 
 # Terraform and OpenTofu files. State holds resource attributes in plain
 # text, secrets included, for example a state kept around to test uploads.
