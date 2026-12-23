@@ -6,6 +6,7 @@
 package cli
 
 import (
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -15,10 +16,10 @@ import (
 
 // loadTemplate returns the environment a program started from a shell gets,
 // once the shell, which held only PATH and exported, loaded the env.example in
-// dir the way that file describes.
-func loadTemplate(t *testing.T, dir string, exported map[string]string) map[string]string {
-	t.Helper()
-	cmd := exec.Command("sh", "-c", "set -a; . ./env.example; set +a; exec env")
+// dir the way that file describes. A file the shell cannot read as commands is
+// an error, where some shells would go on.
+func loadTemplate(dir string, exported map[string]string) (map[string]string, error) {
+	cmd := exec.Command("sh", "-c", "set -a; . ./env.example || exit; set +a; exec env")
 	cmd.Dir = dir
 	cmd.Env = []string{"PATH=" + os.Getenv("PATH")}
 	for name, value := range exported {
@@ -26,7 +27,7 @@ func loadTemplate(t *testing.T, dir string, exported map[string]string) map[stri
 	}
 	output, err := cmd.Output()
 	if err != nil {
-		t.Fatalf("loading the template in a shell: %v", err)
+		return nil, err
 	}
 	loaded := map[string]string{}
 	for line := range strings.Lines(string(output)) {
@@ -34,7 +35,49 @@ func loadTemplate(t *testing.T, dir string, exported map[string]string) map[stri
 			loaded[name] = value
 		}
 	}
-	return loaded
+	return loaded, nil
+}
+
+// endpointLoad is one way to load the env.example in dir, with an address
+// exported before or passed as --api-url, and the address to be selected.
+type endpointLoad struct {
+	dir, exported, flag, want string
+}
+
+// problem says what is wrong with the address selected, or nothing. It never
+// repeats that address or anything else from the template: the shell's error is
+// its exit status, and the errors of resolveScanConfig hold no value.
+func (l endpointLoad) problem() string {
+	exported := map[string]string{}
+	if l.exported != "" {
+		exported[envAPIURL] = l.exported
+	}
+	loaded, err := loadTemplate(l.dir, exported)
+	if err != nil {
+		return fmt.Sprintf("the shell cannot load env.example: %v", err)
+	}
+	flags := scanFlags{project: itoa(testProject), apiURL: l.flag}
+	cfg, err := resolveScanConfig(flags, func(name string) string { return loaded[name] })
+	if err != nil {
+		return fmt.Sprintf("with env.example loaded: %v", err)
+	}
+	switch cfg.baseURL.String() {
+	case l.want:
+		return ""
+	case defaultAPIURL:
+		return "the default address is selected, want " + l.want
+	default:
+		return "another address is selected, want " + l.want
+	}
+}
+
+func writeTemplate(t *testing.T, content string) string {
+	t.Helper()
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "env.example"), []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return dir
 }
 
 // A dedicated deployment's address must survive loading the template: without
@@ -46,38 +89,55 @@ func TestEnvTemplateLoad_KeepsTheSelectedEndpoint(t *testing.T) {
 		dedicated = "https://drift.example.com"
 		other     = "https://other.example.com"
 	)
-	withLine := func(line string) string {
-		dir := t.TempDir()
-		if err := os.WriteFile(filepath.Join(dir, "env.example"), []byte(line+"\n"), 0o600); err != nil {
-			t.Fatal(err)
-		}
-		return dir
-	}
 	tests := []struct {
-		name, dir, exported, flag, want string
+		name string
+		load endpointLoad
 	}{
-		{name: "the template keeps an exported address", dir: root, exported: dedicated, want: dedicated},
-		{name: "the template sets none", dir: root, want: defaultAPIURL},
-		{name: "the flag wins", dir: root, exported: other, flag: dedicated, want: dedicated},
-		{name: "an address set in the copy wins", dir: withLine(envAPIURL + "=" + dedicated), exported: other, want: dedicated},
+		{"the template keeps an exported address", endpointLoad{dir: root, exported: dedicated, want: dedicated}},
+		{"the template sets none", endpointLoad{dir: root, want: defaultAPIURL}},
+		{"the flag wins", endpointLoad{dir: root, exported: other, flag: dedicated, want: dedicated}},
+		{"an address set in the copy wins", endpointLoad{dir: writeTemplate(t, envAPIURL+"="+dedicated+"\n"), exported: other, want: dedicated}},
 		// The defect the commented line avoids, which the first case must be
 		// able to see.
-		{name: "an active empty line loses it", dir: withLine(envAPIURL + "="), exported: dedicated, want: defaultAPIURL},
+		{"an active empty line loses it", endpointLoad{dir: writeTemplate(t, envAPIURL+"=\n"), exported: dedicated, want: defaultAPIURL}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			exported := map[string]string{}
-			if tt.exported != "" {
-				exported[envAPIURL] = tt.exported
+			if problem := tt.load.problem(); problem != "" {
+				t.Error(problem)
 			}
-			loaded := loadTemplate(t, tt.dir, exported)
-			flags := scanFlags{project: itoa(testProject), apiURL: tt.flag}
-			cfg, err := resolveScanConfig(flags, func(name string) string { return loaded[name] })
-			if err != nil {
-				t.Fatal(err)
+		})
+	}
+}
+
+// The test above prints what problem returns, so that must not repeat a value
+// whatever is wrong with the template.
+func TestEnvTemplateLoad_ProblemsRepeatNoValue(t *testing.T) {
+	const (
+		value     = "hunter2hunter2"
+		dedicated = "https://drift.example.com"
+	)
+	tests := []struct {
+		name, content, want string
+	}{
+		{"another address", envAPIURL + "=https://" + value + ".example.com\n", "another address is selected, want " + dedicated},
+		{"the default address", envAPIURL + "=\n", "the default address is selected, want " + dedicated},
+		{"user information", envAPIURL + "=https://user:" + value + "@example.com\n", "must not hold user information"},
+		{"not a URL", envAPIURL + "=" + value + "\n", "not an absolute URL"},
+		{"a query", envAPIURL + "=https://example.com?x=" + value + "\n", "must not hold a query"},
+		{"a path", envAPIURL + "=https://example.com/" + value + "\n", "must be the host only"},
+		// The shell takes it for a command and names it on standard error.
+		{"a line that is only a value", value + "\n", "the shell cannot load env.example: exit status"},
+		{"a quote that is not closed", envAPIURL + "=\"" + value + "\n", "the shell cannot load env.example: exit status"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := endpointLoad{dir: writeTemplate(t, tt.content), exported: dedicated, want: dedicated}.problem()
+			if !strings.Contains(got, tt.want) {
+				t.Errorf("got %q, want it to contain %q", got, tt.want)
 			}
-			if got := cfg.baseURL.String(); got != tt.want {
-				t.Errorf("selected %s, want %s", got, tt.want)
+			if strings.Contains(got, value) {
+				t.Error("the problem repeats a value")
 			}
 		})
 	}

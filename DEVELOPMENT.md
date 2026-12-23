@@ -193,9 +193,9 @@ the token. An optional one is written `#NAME=value`, with no space after the
 value the shell already holds alone. That matters most for
 `STATERADAR_API_URL`: an active empty line would replace the address of a
 dedicated deployment, and without `--api-url` the CLI would send the token and
-the state to the default one. An emptied token or project only makes a scan stop with an error
-before it sends anything, unless a flag supplies it. Any other comment,
-`# NAME=value` included, is prose and declares nothing.
+the state to the default one. An emptied token or project only makes a scan
+stop with an error before it sends anything, unless a flag supplies it. Any
+other comment, `# NAME=value` included, is prose and declares nothing.
 
 `TestEnvTemplate` (`internal/cli/env_template_test.go`, part of `go test
 ./...`) compares the template with the Go sources. It takes as a variable
@@ -213,29 +213,41 @@ a test, outside `testdata`, `vendor`, nested modules and names starting with
   value, or a value holds both `://` and `@` (credentials in a URL), on an
   active line or on a commented one, `#NAME=value` or `# NAME=value`.
 
-`requiredNames`, in the same file, lists the variables a scan does not start
-without when no flag replaces them. `TestRequiredNamesAreWhatAScanNeeds` fails
-until the list matches what the CLI needs.
-`TestEnvTemplateLoad_KeepsTheSelectedEndpoint` loads the template in a shell
-and checks which address the CLI then selects; it makes no request and is not
-built on Windows. The HTTP
-requests other tests of `internal/cli` make connect to loopback addresses only
-(`loopback_only_test.go`), so a wrong selection there reaches no deployment.
+`requiredNames`, in the same file, lists the variables that resolving a scan's
+configuration and reading its token need when no flag replaces them.
+`TestRequiredNamesAreWhatAScanNeeds` calls those two steps,
+`resolveScanConfig` and `readToken`, and fails when they need a variable the
+list lacks or do not need one it holds. It runs no scan, so it does not see a
+requirement enforced anywhere else.
 
-What the template check does not cover:
+`TestEnvTemplateLoad_KeepsTheSelectedEndpoint`
+(`env_template_load_unix_test.go`, built on Unix only) loads the template in a
+shell and checks which address `resolveScanConfig` then selects: an exported
+one, the default when none is exported, and the one of `--api-url` over an
+exported one. It makes no request.
+
+Other tests of `internal/cli` do run scans. `loopback_only_test.go` makes
+`http.DefaultTransport`, which the client clones, refuse every address that is
+not a loopback IP address while that package's tests run, so a scan that
+selected another address does not reach it. This covers that transport in that
+package only.
+
+What `TestEnvTemplate` does not cover:
 
 - names without the prefix, built by concatenation or formatting, or read by
   a dependency;
 - that a literal it found is really read, or that a variable is still read
   while its name stays in the sources;
 - defaults, descriptions, formats, or which of a flag and a variable wins;
-- an optional variable written as an active line, except that the endpoint
-  test above fails when `STATERADAR_API_URL` is;
+- an optional variable written as an active line; for `STATERADAR_API_URL` the
+  endpoint test above fails then;
 - shell syntax in a value: the check takes the text after `=` as it stands,
   quotes included, while a shell that loads a copy of the template interprets
   quotes, expansions and command substitutions;
 - the Action's scripts and CI YAML, the GitLab template included;
-- secrets in general: it is not a secret scanner.
+- secrets in general: it is not a secret scanner. What it prints holds no value
+  and no refused line, but it does hold names as the lines spell them: capital
+  letters, digits and `_` before a `=` are shown whatever they are.
 
 Review is the control for those. Do not give a source file a name that
 matches `*.env.*`, such as `load.env.go`: git ignores it as an environment

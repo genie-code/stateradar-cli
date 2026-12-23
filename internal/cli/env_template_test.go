@@ -32,9 +32,10 @@ var (
 	secretName          = regexp.MustCompile(`TOKEN|SECRET|PASSWORD|KEY`)
 )
 
-// requiredNames are the variables a scan does not start without when no flag
-// replaces them, so the template must set each on an active line.
-// TestRequiredNamesAreWhatAScanNeeds holds the list to the CLI.
+// requiredNames are the variables that resolving a scan's configuration and
+// reading its token need when no flag replaces them, so the template must set
+// each on an active line. TestRequiredNamesAreWhatAScanNeeds holds the list to
+// those two steps; a requirement enforced later in a scan is not seen.
 var requiredNames = []string{envAuth, envProject}
 
 func TestEnvTemplate(t *testing.T) {
@@ -53,7 +54,9 @@ func TestEnvTemplate(t *testing.T) {
 }
 
 // templateProblems compares the template with the names the sources read. A
-// problem never repeats a value or a refused line, which may hold a secret.
+// problem never repeats a value or a refused line, which may hold a secret. It
+// does repeat what stands where a name belongs, so upper case letters, digits
+// and underscores before a "=" are shown whatever they are.
 func templateProblems(template string, read map[string]bool) []string {
 	problems := []string{}
 	declared := map[string]bool{} // to whether a line for it is active
@@ -213,9 +216,9 @@ func TestEnvTemplateProblems(t *testing.T) {
 	}
 }
 
-// The list is checked against what a scan reads: with these variables and no
-// flag its configuration and token resolve, and without any one of them they
-// do not. No request is made.
+// The list is checked against the two steps that read the environment: with
+// these variables and no flag, resolveScanConfig and readToken succeed, and
+// without any one of them they do not. No scan is run and no request made.
 func TestRequiredNamesAreWhatAScanNeeds(t *testing.T) {
 	values := map[string]string{envAuth: testToken, envProject: itoa(testProject), envAPIURL: "https://drift.example.com"}
 	resolve := func(without string) error {
