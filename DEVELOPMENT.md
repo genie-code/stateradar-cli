@@ -154,7 +154,7 @@ text, with bash and git only, and refuses any other layout.
 
 ## The API contract
 
-The CLI reads the StateRadar API's answers on three of the four routes a
+The CLI reads the StateRadar API's answers on three of the five routes a
 machine API token may call:
 
 - `POST /api/v1/drift/scan`: the upload, its multipart part and its error
@@ -163,6 +163,10 @@ machine API token may call:
   warning codes (`warnings`, which the upload's answer holds too).
 - `GET /api/v1/drift`: the drift record list.
 
+The CLI does not call the other two: `GET /api/v1/drift/{id}`, and
+`POST /api/v1/scans/{id}/cancel`, which a token may use only for a scan it
+started itself.
+
 `internal/api` decodes them. It ignores unknown fields, so a newer server
 stays readable, but refuses a body that is not JSON, a field of the wrong
 type, an unknown scan status, or a missing count a verdict depends on: such
@@ -170,6 +174,50 @@ an answer is an error (exit 1), never "no drift". An unknown reason or warning
 code is printed as a code this version does not know, and a record without
 `warnings`, as an older server sends it, has none. A change to these routes in
 the API needs this CLI checked in the same change.
+
+## Environment variables
+
+Every variable of the CLI starts with `STATERADAR_`: it runs inside CI jobs,
+where a shorter name could collide with another tool's. The names are
+constants in `internal/cli/config.go`, and the CLI reads them through
+`Environment.LookupEnv`. [`env.example`](env.example) is their template. A
+change that adds, renames or removes a variable, or changes its meaning,
+default, format or whether it is required, changes `env.example` in the same
+change, with the README's flag table and the help text in
+`internal/cli/usage.go` where they name it. Generic operating-system and SDK
+variables are not listed there.
+
+`TestEnvTemplate` (`internal/cli/env_template_test.go`, part of `go test
+./...`) compares the template with the Go sources. It takes as a variable
+every string literal that is a `STATERADAR_` name as a whole (capital
+letters, digits and `_`), in any `.go` file under the module root that is not
+a test, outside `testdata`, `vendor`, nested modules and names starting with
+`.` or `_`. It fails when:
+
+- a variable has no active `NAME=value` line (a commented line does not
+  count);
+- an active line names a variable no source has, or one listed already;
+- a line is not blank, a comment or `NAME=value`, with `NAME` in capital
+  letters and no space before the `=` (`export` and other shell or dotenv
+  syntax are refused, and quotes are part of the value);
+- a variable whose name holds `TOKEN`, `SECRET`, `PASSWORD` or `KEY` has a
+  value, or a value holds both `://` and `@` (credentials in a URL), on an
+  active line or on a commented one of the form `# NAME=value`.
+
+What it does not check:
+
+- names without the prefix, built by concatenation or formatting, or read by
+  a dependency;
+- that a literal it found is really read, or that a variable is still read
+  while its name stays in the sources;
+- defaults, descriptions, required or optional, formats, or which of a flag
+  and a variable wins;
+- the Action's scripts and CI YAML, the GitLab template included;
+- secrets in general: it is not a secret scanner.
+
+Review is the control for those. Do not give a source file a name that
+matches `*.env.*`, such as `load.env.go`: git ignores it as an environment
+file, so it would be built on your machine and never committed.
 
 ## Releases
 

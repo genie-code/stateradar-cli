@@ -3,11 +3,12 @@
 
 // Package client talks to the StateRadar API with a machine API token: the
 // state upload, the scan's status and the project's drift records, three of
-// the four routes a token may call. It owns the HTTP rules: the token goes only to the
-// configured origin, redirects are refused, every answer is read up to a
-// bound, and 429 and 503 are retried as the server asks, within the run's
-// deadline. A GET is also tried again, up to 3 tries in all, after a 502 or
-// 504 or a transport error known to be transient.
+// the five routes a token may call (DEVELOPMENT.md names the other two). It
+// owns the HTTP rules: the token goes only to the configured origin,
+// redirects are refused, every answer is read up to a bound, and 429 and 503
+// are retried as the server asks, within the run's deadline. A GET is also
+// tried again, up to 3 tries in all, after a 502 or 504 or a transport error
+// known to be transient.
 package client
 
 import (

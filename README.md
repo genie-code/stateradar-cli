@@ -5,13 +5,16 @@ or OpenTofu state file for a drift scan, from a laptop or a CI job, and can
 wait for the scan to end and fail the job when drift was found.
 
 It talks to the StateRadar API with a machine API token of one project, and
-calls three of the four routes such a token may use:
+calls three of the five routes such a token may use:
 
 - `POST /api/v1/drift/scan` uploads the state and starts a scan.
 - `GET /api/v1/scans/{id}` reads the scan's status.
 - `GET /api/v1/drift` lists the project's detected drift records once the
   scan ended.
-- `GET /api/v1/drift/{id}` is open to tokens too, but this CLI does not call it.
+
+Tokens may also use `GET /api/v1/drift/{id}`, and
+`POST /api/v1/scans/{id}/cancel` for a scan the same token started. This CLI
+calls neither.
 
 ## Install
 
@@ -123,6 +126,10 @@ only, with `https`; plain `http` is accepted only for loopback addresses,
 such as `localhost`, `127.0.0.1` and `::1`; the name `localhost` is resolved
 by the system, so use `127.0.0.1` where that matters. A URL with user
 information, a query or a fragment is refused.
+
+[`env.example`](env.example) lists the environment variables with their
+formats and defaults. The CLI reads them from its environment only and loads
+no file.
 
 Without `--wait`, the CLI exits once the API accepted the upload; the scan
 runs on. With `--wait`, it polls the scan, waiting 2 seconds at first and

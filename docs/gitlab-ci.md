@@ -68,7 +68,8 @@ Set these as CI/CD variables of the project:
 - `STATERADAR_PROJECT_ID`: the project id, a plain variable.
 
 The CLI reads both from the environment, so neither appears on a command
-line.
+line. [`env.example`](../env.example) describes them, and
+`STATERADAR_API_URL` for a deployment other than the default.
 
 A project CI/CD variable reaches every job of a pipeline that may receive
 it, so the `stateradar-cli` build job and the apply job get
