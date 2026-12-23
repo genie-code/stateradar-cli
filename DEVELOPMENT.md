@@ -187,6 +187,16 @@ change, with the README's flag table and the help text in
 `internal/cli/usage.go` where they name it. Generic operating-system and SDK
 variables are not listed there.
 
+A required variable has an active `NAME=value` line, with an empty value for
+the token. An optional one is written `#NAME=value`, with no space after the
+`#` and none in the value, so that loading a copy of the template leaves a
+value the shell already holds alone. That matters most for
+`STATERADAR_API_URL`: an active empty line would replace the address of a
+dedicated deployment, and without `--api-url` the CLI would send the token and
+the state to the default one. An emptied token or project only makes a scan stop with an error
+before it sends anything, unless a flag supplies it. Any other comment,
+`# NAME=value` included, is prose and declares nothing.
+
 `TestEnvTemplate` (`internal/cli/env_template_test.go`, part of `go test
 ./...`) compares the template with the Go sources. It takes as a variable
 every string literal that is a `STATERADAR_` name as a whole (capital
@@ -194,23 +204,33 @@ letters, digits and `_`), in any `.go` file under the module root that is not
 a test, outside `testdata`, `vendor`, nested modules and names starting with
 `.` or `_`. It fails when:
 
-- a variable has no active `NAME=value` line (a commented line does not
-  count);
-- an active line names a variable no source has, or one listed already;
+- a variable has neither an active line nor a `#NAME=value` one;
+- a variable in `requiredNames` has no active line;
+- either kind of line names a variable no source has, or one listed already;
 - a line is not blank, a comment or `NAME=value`, with `NAME` in capital
   letters and no space before the `=` (an `export` prefix is refused);
 - a variable whose name holds `TOKEN`, `SECRET`, `PASSWORD` or `KEY` has a
   value, or a value holds both `://` and `@` (credentials in a URL), on an
-  active line or on a commented one of the form `# NAME=value`.
+  active line or on a commented one, `#NAME=value` or `# NAME=value`.
 
-What it does not check:
+`requiredNames`, in the same file, lists the variables a scan does not start
+without when no flag replaces them. `TestRequiredNamesAreWhatAScanNeeds` fails
+until the list matches what the CLI needs.
+`TestEnvTemplateLoad_KeepsTheSelectedEndpoint` loads the template in a shell
+and checks which address the CLI then selects; it makes no request and is not
+built on Windows. The HTTP
+requests other tests of `internal/cli` make connect to loopback addresses only
+(`loopback_only_test.go`), so a wrong selection there reaches no deployment.
+
+What the template check does not cover:
 
 - names without the prefix, built by concatenation or formatting, or read by
   a dependency;
 - that a literal it found is really read, or that a variable is still read
   while its name stays in the sources;
-- defaults, descriptions, required or optional, formats, or which of a flag
-  and a variable wins;
+- defaults, descriptions, formats, or which of a flag and a variable wins;
+- an optional variable written as an active line, except that the endpoint
+  test above fails when `STATERADAR_API_URL` is;
 - shell syntax in a value: the check takes the text after `=` as it stands,
   quotes included, while a shell that loads a copy of the template interprets
   quotes, expansions and command substitutions;
