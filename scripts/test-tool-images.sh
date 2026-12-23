@@ -15,12 +15,15 @@
 #
 # Usage: scripts/test-tool-images.sh
 #   Run from the repository root: it reads ./Makefile and ./tools/Dockerfile
-#   and writes only to a directory of its own.
+#   and writes only to a directory of its own. The cases run in the sandbox
+#   of scripts/run-sandboxed.sh, where this script starts itself again with
+#   --sandboxed.
 #
 # The cases pin the rules they name. They are samples of input, not a proof
 # for every possible line.
 #
-# Requires: bash 4.4+, make, awk, sed, head, cp and mktemp.
+# Requires: bash 4.4+, what run-sandboxed.sh requires, make, awk, sed, head,
+# cp and mktemp.
 set -euo pipefail
 
 if ((BASH_VERSINFO[0] < 4 || (BASH_VERSINFO[0] == 4 && BASH_VERSINFO[1] < 4))); then
@@ -145,8 +148,15 @@ refuse_characters() {
 }
 
 main() {
-  local stage lines value
+  local stage lines value root
   [[ -f Makefile && -f tools/Dockerfile ]] || die "run from the repository root, with Makefile and tools/Dockerfile"
+  if [[ "${1:-}" != "--sandboxed" ]]; then
+    exec ./scripts/run-sandboxed.sh bash scripts/test-tool-images.sh --sandboxed
+  fi
+  # The sandbox has the tree at /src.
+  root="$(pwd)"
+  [[ "${root}" == "/src" || ("${GITHUB_ACTIONS:-}" == "true" && "${RUNNER_ENVIRONMENT:-}" == "github-hosted") ]] ||
+    die "these cases run only through scripts/run-sandboxed.sh"
   WORK_DIR="$(mktemp -d)"
   trap cleanup EXIT
   cp Makefile "${WORK_DIR}/Makefile"

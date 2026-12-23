@@ -989,7 +989,7 @@ main() {
 
   if [[ -n "${sandboxed}" ]]; then
     # The sandbox has the tree at /src.
-    [[ "${SCRIPTS_DIR}" == "/src/scripts" || "${RUNNER_ENVIRONMENT:-}" == "github-hosted" ]] ||
+    [[ "${SCRIPTS_DIR}" == "/src/scripts" || ("${GITHUB_ACTIONS:-}" == "true" && "${RUNNER_ENVIRONMENT:-}" == "github-hosted") ]] ||
       die "these cases run only through scripts/run-sandboxed.sh"
     test_release_tag
     test_action_version

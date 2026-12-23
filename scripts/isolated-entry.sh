@@ -3,11 +3,17 @@
 # SPDX-License-Identifier: Apache-2.0
 #
 # The first process inside the container of scripts/run-isolated.sh and the
-# sandbox of scripts/run-sandboxed.sh: checks from the inside that it is
-# isolated, then replaces itself with the command, in an environment that
-# holds only the variables listed here. Anything other than the expected
-# answer to a check is a refusal, so a container or sandbox started without
-# its isolation runs nothing.
+# sandbox of scripts/run-sandboxed.sh: checks from the inside what is listed
+# here, then replaces itself with the command, in an environment that holds
+# only the variables listed below. An answer other than the expected one ends
+# the run before the command.
+#
+# Checked: the network interfaces and IPv4 routes, that a connection to an
+# outside address is unreachable, the mounts, that there are no capabilities
+# and no_new_privs is set, that the PID namespace is its own, that /tmp is
+# empty, and that /src is no working tree and holds no file named like an
+# environment file. Not checked: the user, seccomp, the other namespaces, and
+# mounts at or below /dev, /proc and /sys.
 #
 # Usage (inside): isolated-entry.sh COMMAND [ARGUMENT...]
 #
@@ -53,7 +59,8 @@ check_unreachable() {
   fi
 }
 
-# Every mount must be one of these, and only /tmp may be writable. The
+# Every mount must be one of these, and none but /tmp writable, apart from
+# those at or below /dev, /proc and /sys and Docker's three files in /etc. The
 # container has the first three and /tmp; the sandbox also gets the build
 # output in dist/, this host's programs and libraries (/usr and, where they
 # are no links into it, /bin and friends) and two files of /etc they need.
@@ -76,6 +83,23 @@ check_privileges() {
   grep -qE '^NoNewPrivs:[[:space:]]+1$' /proc/self/status || die "no_new_privs is not set"
 }
 
+# The entry is the first process of a container's own PID namespace, and the
+# second of the sandbox's, after bwrap. Any other id means a shared one.
+check_processes() {
+  local first
+  first="$(</proc/1/comm)"
+  if [[ "$$" -ne 1 && ("$$" -ne 2 || "${first}" != "bwrap") ]]; then
+    die "it shares a PID namespace: its first process has the id $$"
+  fi
+}
+
+# The run's own /tmp is new. One with files in it is somebody else's.
+check_tmp() {
+  local present
+  present="$(ls -A /tmp)"
+  [[ -z "${present}" ]] || die "/tmp is not empty"
+}
+
 # The source must be the copy scripts/export-tree.sh makes, not a working
 # tree.
 check_source() {
@@ -92,6 +116,8 @@ main() {
   check_unreachable
   check_mounts
   check_privileges
+  check_processes
+  check_tmp
   check_source
 
   # The first directory exists in the container only, the last on systems

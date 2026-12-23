@@ -5,8 +5,8 @@
 # Copies the files of the git tree it is called in to an empty directory:
 # tracked files and untracked ones git does not ignore, as they are in the
 # working tree. scripts/run-isolated.sh and scripts/run-sandboxed.sh give what
-# they run this copy and never the tree itself, so .git, ignored files (.env,
-# state files) and whatever a symlink points to stay outside.
+# they run this copy and never the tree itself, so .git, untracked files git
+# ignores and files outside the tree that a symlink points to stay outside.
 #
 # A name that looks like an environment file is left out, tracked or not, at
 # any depth and in any letter case: .env, .env.*, *.env, *.env.*, .envrc and
@@ -23,10 +23,6 @@ if ((BASH_VERSINFO[0] < 4 || (BASH_VERSINFO[0] == 4 && BASH_VERSINFO[1] < 4))); 
   exit 1
 fi
 shopt -s inherit_errexit
-# File names are bytes: in a UTF-8 locale a pattern does not match a name
-# that is not valid UTF-8.
-export LC_ALL=C
-
 # Matched against /path/, so it applies to every component of a path.
 readonly ENV_FILE_RE='/([^/]*\.env(\.[^/]*)?|\.envrc(\.[^/]*)?)/'
 
@@ -37,6 +33,20 @@ log() {
 die() {
   log "$@"
   exit 1
+}
+
+# What the caller exported can change what git and tar do here: TAR_OPTIONS
+# can make tar follow symlinks, GIT_INDEX_FILE names another list of files.
+# Only what finds the programs and git's configuration stays.
+clear_environment() {
+  local name names
+  names="$(compgen -e)"
+  while IFS= read -r name; do
+    case "${name}" in
+      PATH | HOME | XDG_CONFIG_HOME) ;;
+      *) unset "${name}" ;;
+    esac
+  done <<<"${names}"
 }
 
 # git lists the tracked dir/file although dir became a symlink since, and
@@ -71,6 +81,10 @@ select_files() {
 main() {
   [[ "$#" -eq 1 ]] || die "usage: scripts/export-tree.sh DESTINATION"
   local destination root present
+  clear_environment
+  # File names are bytes: in a UTF-8 locale a pattern does not match a name
+  # that is not valid UTF-8.
+  export LC_ALL=C
   destination="$(cd "${1}" && pwd)"
   present="$(ls -A "${destination}")"
   [[ -z "${present}" ]] || die "${destination} is not empty"

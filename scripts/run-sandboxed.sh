@@ -4,22 +4,23 @@
 #
 # Runs a command of this repository in a bubblewrap sandbox: on a copy of the
 # working tree, with this host's programs, but with no network, no home
-# directory, no socket of the host (Docker's included), no credential or
-# environment file and no variable of the caller. For the test scripts whose
-# cases run the CLI, the Action's scripts or the release scripts with this
-# host's tools; Go tests run in a container (scripts/run-isolated.sh).
+# directory, no socket of the host (Docker's included), no file of the tree
+# named like an environment file and no variable of the caller. For the test
+# scripts whose cases run the CLI, the Action's scripts, the release scripts
+# or make with this host's tools; Go tests run in a container
+# (scripts/run-isolated.sh).
 #
 # Usage: scripts/run-sandboxed.sh COMMAND [ARGUMENT...]
 #
 # The command gets the tree's files (scripts/export-tree.sh) at /src, where
 # it starts, and dist/, the build output git ignores, at /src/dist when it
-# exists. All of it is read-only; /tmp is writable.
-# scripts/isolated-entry.sh checks the sandbox from the inside before the
+# exists. All of it is read-only; /tmp is new and writable.
+# scripts/isolated-entry.sh makes the checks its header lists before the
 # command starts.
 #
 # Without bubblewrap, or where it cannot make a sandbox, the command does not
 # run. The one exception is a runner GitHub hosts, where it runs as it is:
-# that machine exists for one job and holds none of this.
+# that machine exists for one job.
 #
 # Requires: bash 4.4+, git, GNU tar and, except there, bwrap (Linux).
 set -euo pipefail
@@ -84,7 +85,7 @@ main() {
   # Under a hook git exports GIT_DIR and friends, which name another tree.
   git_vars="$(git rev-parse --local-env-vars)"
   mapfile -t git_local_vars <<<"${git_vars}"
-  unset "${git_local_vars[@]}"
+  unset "${git_local_vars[@]}" CDPATH
   script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
   root="$(git rev-parse --show-toplevel)"
   cd "${root}"

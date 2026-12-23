@@ -26,7 +26,7 @@ test:
 	go test -race -count=1 ./...
 
 # The same tests on a copy of the working tree in a container with no network,
-# no credentials and nothing of the caller's environment. For part of them, or
+# no home directory and no variable of the caller. For part of them, or
 # to run the CLI: scripts/run-isolated.sh go run ./cmd/stateradar version
 test-isolated:
 	./scripts/run-isolated.sh go test -race -count=1 ./...

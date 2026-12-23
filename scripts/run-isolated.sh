@@ -5,22 +5,22 @@
 # Runs a command, usually go test or the CLI itself, on a copy of the
 # current git tree in a container that can reach nothing but its own
 # loopback interface: not the default deployment, not this machine, not the
-# internet. It sees no home directory, no credential or environment file and
-# no variable of the caller.
+# internet. It sees no home directory, no file named like an environment file
+# and no variable of the caller.
 #
 # Usage: scripts/run-isolated.sh COMMAND [ARGUMENT...]
 #        scripts/run-isolated.sh --image    (print the Go image it uses)
 #
 #   scripts/run-isolated.sh go test -race -run TestScan ./internal/cli/
-#   scripts/run-isolated.sh go run ./cmd/stateradar scan state.json
+#   scripts/run-isolated.sh go run ./cmd/stateradar version
 #
 # The command gets the working tree's files (scripts/export-tree.sh),
 # read-only, at /src, and a writable /tmp that also holds the Go caches, so
-# every run compiles from nothing. scripts/isolated-entry.sh checks all of
-# that from the inside before the command starts. Nothing the command writes
-# comes back except its output. The module has no dependencies, so nothing
-# has to be downloaded; a dependency would need a module cache. Docker pulls
-# the image when it does not have it.
+# every run compiles from nothing. It gets no standard input.
+# scripts/isolated-entry.sh makes the checks its header lists before the
+# command starts. Nothing the command writes stays but its output. The module
+# has no dependencies, so nothing has to be downloaded; a dependency would
+# need a module cache. Docker pulls the image when it does not have it.
 #
 # Requires: bash 4.4+, git, go, docker (daemon running), GNU tar.
 set -euo pipefail
@@ -103,7 +103,7 @@ main() {
   # Under a hook git exports GIT_DIR and friends, which name another tree.
   git_vars="$(git rev-parse --local-env-vars)"
   mapfile -t git_local_vars <<<"${git_vars}"
-  unset "${git_local_vars[@]}"
+  unset "${git_local_vars[@]}" CDPATH
   export GOWORK=off
 
   script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

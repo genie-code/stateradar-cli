@@ -29,8 +29,8 @@
 #   runs linux on amd64 or arm64 (otherwise the case says it was skipped).
 # - scripts/check-action-metadata.sh against copies of action.yml and the
 #   example workflows, each changed in one place.
-# - that the Makefile wires these checks (make -n), and that ci-local.sh runs
-#   the tests isolated.
+# - that the Makefile wires these checks (make -n), and what ci-local.sh runs,
+#   with a stand-in for make.
 # - that action/*.sh holds none of a list of bash 4 constructs, since the
 #   macOS runner images have bash 3.2. The list is not complete, and no
 #   bash 3.2 runs here.
@@ -1406,13 +1406,44 @@ test_wiring() {
   if [[ "${RUN_OUTPUT}" != "2" ]]; then
     fail "the Makefile runs test-action.sh ${RUN_OUTPUT} times, expected in release-check and action-check"
   fi
-  # ci-local.sh runs every other job by its own name; these two lines are
-  # what makes its tests run isolated, after the proof that they are.
-  for want in "  for job in isolation-check \"\${MIRRORED_JOBS[@]}\"; do" "      target=\"test-isolated\""; do
-    run_in "${ROOT}" grep -cxF -- "${want}" scripts/ci-local.sh
-    if [[ "${RUN_OUTPUT}" != "1" ]]; then
-      fail "scripts/ci-local.sh does not hold the line '${want}' once"
-    fi
+}
+
+# What ci-local.sh runs, seen by a stand-in for make: the proof of the
+# isolation first, the tests as test-isolated and never as test, every other
+# job by its own name, and none with the variable that turns the sandbox off
+# on a runner GitHub hosts. The other stand-ins are for tools it only looks
+# for, or asks for a version.
+test_local_ci() {
+  local dir="${WORK_DIR}/local-ci" bin="${WORK_DIR}/local-ci-bin" tool go_version got want=""
+  mkdir -p "${dir}/scripts" "${dir}/.github/workflows" "${bin}"
+  cp "${ROOT}/scripts/ci-local.sh" "${dir}/scripts/"
+  cp "${ROOT}/.github/workflows/ci.yml" "${dir}/.github/workflows/"
+  git init --quiet "${dir}"
+  git -C "${dir}" add .
+  git -C "${dir}" -c user.name=test -c user.email=test@example.com commit --quiet --message test
+  go_version="$(sed -nE "s/^ +go-version: '([0-9.]+)'.*/\\1/p" "${ROOT}/.github/workflows/ci.yml" | sort -u)"
+  for tool in docker bwrap; do
+    printf '#!/bin/sh\n' >"${bin}/${tool}"
+  done
+  printf '#!/bin/sh\necho go%s\n' "${go_version}" >"${bin}/go"
+  cat >"${bin}/make" <<'STAND_IN'
+#!/bin/sh
+echo "$* RUNNER_ENVIRONMENT=${RUNNER_ENVIRONMENT-unset}" >>"${0%/*}/made"
+[ "$1" != "${FAILING_TARGET:-}" ]
+STAND_IN
+  chmod +x "${bin}"/*
+  expect_ok "ci-local.sh with a stand-in for make" "${dir}" \
+    env PATH="${bin}:${PATH}" GITHUB_ACTIONS=true RUNNER_ENVIRONMENT=github-hosted scripts/ci-local.sh
+  for tool in isolation-check actionlint lint release-check shellcheck test-isolated vuln; do
+    want+="${tool} RUNNER_ENVIRONMENT=unset"$'\n'
+  done
+  got="$(cat -- "${bin}/made")"$'\n'
+  if [[ "${got}" != "${want}" ]]; then
+    fail "ci-local.sh ran make ${got//$'\n'/, }expected ${want//$'\n'/, }"
+  fi
+  for tool in isolation-check test-isolated; do
+    expect_refused "ci-local.sh when make ${tool} fails" "make ${tool} failed" "${dir}" \
+      env PATH="${bin}:${PATH}" FAILING_TARGET="${tool}" scripts/ci-local.sh
   done
 }
 
@@ -1430,7 +1461,8 @@ test_bash32() {
 # The cases that run inside the sandbox, whose tree is at /src.
 sandboxed_cases() {
   local dist="${1}" version="${2}" image="${3}"
-  [[ "${ROOT}" == "/src" || "${RUNNER_ENVIRONMENT:-}" == "github-hosted" ]] || die "these cases run only through scripts/run-sandboxed.sh"
+  [[ "${ROOT}" == "/src" || ("${GITHUB_ACTIONS:-}" == "true" && "${RUNNER_ENVIRONMENT:-}" == "github-hosted") ]] ||
+    die "these cases run only through scripts/run-sandboxed.sh"
   dist="$(cd "${dist}" && pwd)"
   BIN_DIR="${WORK_DIR}/bin"
   mkdir -p "${BIN_DIR}"
@@ -1456,6 +1488,7 @@ sandboxed_cases() {
   test_real_binary "${dist}" "${version}"
   test_version_references
   test_wiring "${image}"
+  test_local_ci
   test_bash32
 }
 
