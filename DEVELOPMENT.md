@@ -4,6 +4,17 @@ For maintainers: building from source, the checks CI runs, the API contract
 the CLI reads, the GitHub Action, and how a release is cut. Using the CLI is described in
 [README.md](README.md).
 
+## Design decisions and reviews
+
+Cross-component architecture, product boundaries, security principles and
+operational requirements are in the `stateradar-docs` repository
+(https://github.com/genie-code/stateradar-docs), which is private. A change
+that settles a durable decision records it in the same change: here when it
+concerns this component only, there otherwise.
+
+Every change gets at least one independent review of the exact commit before it
+merges, and a high-risk change gets more.
+
 ## Build
 
 Go 1.26 or later, no other dependency:
@@ -15,6 +26,9 @@ bin/stateradar version
 
 `make build` stamps the version from `git describe`. A binary built another
 way reports the module version Go recorded, or `dev`.
+
+The module uses the Go standard library only, which keeps the supply chain
+small; adding a dependency needs a reason.
 
 ## Checks
 
@@ -95,6 +109,10 @@ runs the release scripts' guard cases, and last the Action's tests (see
 CI runs on pull requests to `main` and `develop` only. The release workflow
 runs on pushed tags that look like release versions (see
 [Releases](#releases)).
+
+Every Go file and shell script starts with a `Copyright 2026 Genie Code` line
+and an `SPDX-License-Identifier: Apache-2.0` line (after the `#!` line in a
+script); a new file needs the same.
 
 ### Isolated runs
 
@@ -343,6 +361,24 @@ otherwise, see [Cutting a release](#cutting-a-release)). Keep it a
 single-quoted value on its own line: `scripts/action-version.sh` reads it as
 text, with bash and git only, and refuses any other layout.
 
+The Action treats every string that comes from the server or the CLI as
+untrusted, and a change to it keeps that:
+
+- it takes results only from the CLI's exit code and JSON report
+  (`--format json`);
+- outputs have fixed names, hold values the scripts made, mapped or checked
+  themselves, and are written with a random delimiter;
+- nothing from the report goes to `GITHUB_ENV` or `GITHUB_PATH`;
+- decoded strings from the report go only to the step summary, inside a code
+  fence, with control and some invisible characters escaped. The CLI's
+  standard error still reaches the step log, guarded by the CLI itself.
+
+Keep the problem matcher limits, in
+[docs/github-action.md](docs/github-action.md#problem-matchers) and the README,
+worded as general bounds. The effects they name are examples: do not turn them
+into "only" or "never" claims about which strings match or when a file is
+named, since reviews found inputs that made narrower claims false.
+
 ## The API contract
 
 The CLI reads the StateRadar API's answers on three of the five routes a
@@ -365,6 +401,12 @@ an answer is an error (exit 1), never "no drift". An unknown reason or warning
 code is printed as a code this version does not know, and a record without
 `warnings`, as an older server sends it, has none. A change to these routes in
 the API needs this CLI checked in the same change.
+
+Text from the server is untrusted. A new way of printing it goes through the
+same guards as the existing ones: token redaction (`internal/redact`), control
+character escaping (`report.Sanitize`, or `escapeControls` for the JSON
+report) and the workflow command guard (`report.NeutralizeCommands`, or
+`NeutralizeJSONCommands` for JSON).
 
 ## Environment variables
 
@@ -458,6 +500,11 @@ A release is a tag `vX.Y.Z` (or a pre-release `vX.Y.Z-alpha.N`, `-beta.N`,
 checksums file described in [README.md](README.md#release-archive), each with
 a GitHub artifact attestation. The version policy is in
 [README.md](README.md#versions).
+
+The CLI is installed from a release archive, verified as the README describes,
+or with `go install`. A container image, cosign signatures and an SBOM are not
+built; they wait until a customer asks. The user documentation states only that
+no container image is published.
 
 ### Cutting a release
 
