@@ -112,7 +112,8 @@ runs on pushed tags that look like release versions (see
 
 Every Go file and shell script starts with a `Copyright 2026 Genie Code` line
 and an `SPDX-License-Identifier: Apache-2.0` line (after the `#!` line in a
-script); a new file needs the same.
+script); a new file needs the same. A made-up domain name in a test or an
+example is under `example.com`.
 
 ### Isolated runs
 
@@ -406,7 +407,13 @@ Text from the server is untrusted. A new way of printing it goes through the
 same guards as the existing ones: token redaction (`internal/redact`), control
 character escaping (`report.Sanitize`, or `escapeControls` for the JSON
 report) and the workflow command guard (`report.NeutralizeCommands`, or
-`NeutralizeJSONCommands` for JSON).
+`NeutralizeJSONCommands` for JSON). `::stop-commands::` is not used as that
+guard: it would corrupt `--format json` output, and how it treats standard
+error is not verified.
+
+A new kind of transport error is tried again only by adding it to
+`transportNote` (`internal/client/transient.go`) with a test. A wait between
+tries goes through `pause`, which gives up rather than pass `--timeout`.
 
 ## Environment variables
 
@@ -415,10 +422,10 @@ where a shorter name could collide with another tool's. The names are
 constants in `internal/cli/config.go`, and the CLI reads them through
 `Environment.LookupEnv`. [`env.example`](env.example) is their template. A
 change that adds, renames or removes a variable, or changes its meaning,
-default, format or whether it is required, changes `env.example` in the same
-change, with the README's flag table and the help text in
-`internal/cli/usage.go` where they name it. Generic operating-system and SDK
-variables are not listed there.
+default, format, validation, accepted values or whether it is required,
+changes `env.example` in the same change, with the README's flag table and the
+help text in `internal/cli/usage.go` where they name it. Generic
+operating-system and SDK variables are not listed there.
 
 A required variable has an active `NAME=value` line, with an empty value for
 the token. An optional one is written `#NAME=value`, with no space after the
@@ -542,7 +549,9 @@ commit that is on `origin/main`.
 4. When it ended, verify the published files as
    [README.md](README.md#release-archive) describes, on a machine other than
    the one that pushed the tag, and check that `stateradar version` prints
-   the tag.
+   the tag. The workflow writes fixed release notes. Edit the notes of the
+   first release after `v0.2.0` to say that an empty `--api-url`, or a
+   `STATERADAR_API_URL` that is set but empty, now stops the scan.
 5. For a release (not a pre-release), move the moving tag `v0` to it, so
    `genie-code/stateradar-cli@v0` uses it. Only after step 4 passed:
 
@@ -618,6 +627,8 @@ the original, so `gh attestation verify` fails for it unless a workflow run
 of this repository attested the replacement too; nothing in the workflow
 stops the change itself.
 
+Set by hand in the repository: immutable releases, and a tag ruleset on `v*`.
+
 ### Before the first release
 
 Artifact attestations need the repository to be public: on the GitHub Free,
@@ -671,6 +682,10 @@ a fix is a new version.
   version and edit the bad release's notes to say so. Delete it only if it
   is harmful, since pinned downloads of it then break; with immutable
   releases on, its tag name cannot be used again.
+- **`go install` of a new tag answers 404**: `proxy.golang.org` can do so for
+  a while after the tag (at least 15 minutes has been seen) while an install
+  with `GOPROXY=direct` works. Try again later before treating the release as
+  broken.
 
 ### Tool versions
 
