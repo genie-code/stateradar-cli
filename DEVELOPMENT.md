@@ -188,6 +188,31 @@ scripts use a substitution only as a plain assignment, whose exit status
 `scripts/test-action.sh` looks for a list of bash 4 constructs, which is not
 a proof; no bash 3.2 runs in CI.
 
+### Branch rules on `main`
+
+The repository ruleset `protect main` applies to the default branch, `main`,
+with these settings:
+
+- A pull request is required, with no approval. Its allowed merge methods are
+  squash and rebase.
+- These status checks are required from GitHub Actions, on a branch that is up
+  to date with `main`: `Lint`, `Release Build Check`, `ShellCheck`, `Test`,
+  `Vulnerability Scan` and `Workflow Lint`.
+- Force pushes and deletion are blocked.
+- The bypass list is empty. A repository admin can still edit or disable the
+  ruleset.
+
+Whether the ruleset refuses a local merge and push of an up-to-date pull
+request with passing checks was not tried. A skipped job counts as passed, and
+what the checks run comes from the pull request itself, so the ruleset does not
+stop a pull request from weakening its own checks; review is the control for
+that.
+
+The required checks are listed by job name. A pull request that renames or
+removes one of these jobs cannot merge until the ruleset is changed. A new job
+is not required until it is added to the ruleset. Change the ruleset and this
+list as part of the same work.
+
 ## The GitHub Action
 
 `action.yml` is a composite action of two `bash` steps that use no other
