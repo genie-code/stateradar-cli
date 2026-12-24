@@ -271,12 +271,18 @@ variables are not listed there.
 A required variable has an active `NAME=value` line, with an empty value for
 the token. An optional one is written `#NAME=value`, with no space after the
 `#` and none in the value, so that loading a copy of the template leaves a
-value the shell already holds alone. That matters most for
-`STATERADAR_API_URL`: an active empty line would replace the address of a
-dedicated deployment, and without `--api-url` the CLI would send the token and
-the state to the default one. An emptied token or project only makes a scan
-stop with an error before it sends anything, unless a flag supplies it. Any
-other comment, `# NAME=value` included, is prose and declares nothing.
+value the shell already holds alone. An active empty line would replace that
+value, and a scan would then stop with an error before it sends anything,
+unless a flag supplies the value. Any other comment, `# NAME=value` included,
+is prose and declares nothing.
+
+For the token and the project, empty and not set are alike. For the address
+they are not: an empty `--api-url`, or an empty `STATERADAR_API_URL` when the
+flag is not given, is an error, and only when neither is given does the default
+apply (`deploymentAddress` in `internal/cli/config.go`). The token and the state
+go to that address, so falling back to the default would send those of a
+dedicated deployment to the wrong one, as releases up to and including `v0.2.0`
+do. Keep empty and not set apart in any change to how the address is read.
 
 `TestEnvTemplate` (`internal/cli/env_template_test.go`, part of `go test
 ./...`) compares the template with the Go sources. It takes as a variable

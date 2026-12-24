@@ -224,16 +224,16 @@ func TestEnvTemplateProblems(t *testing.T) {
 func TestRequiredNamesAreWhatAScanNeeds(t *testing.T) {
 	values := map[string]string{envAuth: testToken, envProject: itoa(testProject), envAPIURL: "https://drift.example.com"}
 	resolve := func(without string) error {
-		lookup := func(name string) string {
+		lookup := func(name string) (string, bool) {
 			if name == without || !slices.Contains(requiredNames, name) {
-				return ""
+				return "", false
 			}
-			return values[name]
+			return values[name], true
 		}
 		if _, err := resolveScanConfig(scanFlags{}, lookup); err != nil {
 			return err
 		}
-		_, err := readToken(t.Context(), "", lookup, func(string) {})
+		_, err := readToken(t.Context(), "", Environment{LookupEnv: lookup}.getenv, func(string) {})
 		return err
 	}
 

@@ -69,7 +69,12 @@ Set these as CI/CD variables of the project:
 
 The CLI reads both from the environment, so neither appears on a command
 line. [`env.example`](../env.example) describes them, and
-`STATERADAR_API_URL` for a deployment other than the default.
+`STATERADAR_API_URL` for a deployment other than the default. Define that one
+only with an address: when it is set but empty and the job passes no
+`--api-url`, CLI releases after `v0.2.0` stop the scan with an error, and
+releases up to and including `v0.2.0` send the token and the state to the
+default address. Make it available to every job that gets the token: a job that
+has no such variable and passes no `--api-url` uses the default address.
 
 A project CI/CD variable reaches every job of a pipeline that may receive
 it, so the `stateradar-cli` build job and the apply job get

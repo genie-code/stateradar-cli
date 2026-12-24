@@ -37,7 +37,7 @@ func runScan(ctx context.Context, env Environment, args []string, errs *printer)
 		errs.say("stateradar scan: %v (see stateradar scan --help)", err)
 		return ExitError
 	}
-	cfg, err := resolveScanConfig(flags, env.getenv)
+	cfg, err := resolveScanConfig(flags, env.LookupEnv)
 	if err != nil {
 		errs.say("stateradar scan: %v", err)
 		return ExitError
