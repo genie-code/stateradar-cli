@@ -277,12 +277,12 @@ unless a flag supplies the value. Any other comment, `# NAME=value` included,
 is prose and declares nothing.
 
 For the token and the project, empty and not set are alike. For the address
-they are not: `--api-url` or `STATERADAR_API_URL` given but empty is an error,
-and only when neither is given does the default apply (`deploymentAddress` in
-`internal/cli/config.go`). The token and the state go to that address, so
-falling back to the default would send those of a dedicated deployment to the
-wrong one, as releases up to and including `v0.2.0` do. Keep the two apart in
-any change to how the address is read.
+they are not: an empty `--api-url`, or an empty `STATERADAR_API_URL` when the
+flag is not given, is an error, and only when neither is given does the default
+apply (`deploymentAddress` in `internal/cli/config.go`). The token and the state
+go to that address, so falling back to the default would send those of a
+dedicated deployment to the wrong one, as releases up to and including `v0.2.0`
+do. Keep empty and not set apart in any change to how the address is read.
 
 `TestEnvTemplate` (`internal/cli/env_template_test.go`, part of `go test
 ./...`) compares the template with the Go sources. It takes as a variable

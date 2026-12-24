@@ -5,7 +5,13 @@ package cli
 
 import (
 	"bytes"
+	"context"
+	"errors"
+	"io"
+	"net"
+	"net/http"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -131,33 +137,54 @@ func TestAPIAddress_Selection(t *testing.T) {
 	}
 }
 
-// The process's own environment, which main passes, keeps an empty variable
-// apart from one that is not set.
+// Runs in the process's own environment, as main starts them, which keeps an
+// empty variable apart from one that is not set.
 func TestAPIAddress_FromTheProcessEnvironment(t *testing.T) {
 	t.Setenv(envAPIURL, "")
 	t.Setenv(envProject, itoa(testProject))
-	t.Setenv(envAuth, "")
-
-	t.Run("set but empty", func(t *testing.T) {
+	t.Setenv(envAuth, testToken)
+	run := func(t *testing.T, stdin io.Reader) result {
 		var stdout, stderr bytes.Buffer
 		env := System([]string{"scan"})
-		env.Stdin, env.StdinIsTerminal, env.Stdout, env.Stderr = &readCounter{}, false, &stdout, &stderr
-		if code := Run(t.Context(), env); code != ExitError || stderr.String() != "stateradar scan: "+emptyVariableError+"\n" {
-			t.Errorf("exit %d, stderr:\n%s", code, stderr.String())
+		env.Stdin, env.StdinIsTerminal, env.Stdout, env.Stderr = stdin, false, &stdout, &stderr
+		code := Run(t.Context(), env)
+		r := result{code: code, stdout: stdout.String(), stderr: stderr.String()}
+		assertNoSecrets(t, r)
+		return r
+	}
+
+	t.Run("set but empty", func(t *testing.T) {
+		r := run(t, &readCounter{})
+		if r.code != ExitError || r.stderr != "stateradar scan: "+emptyVariableError+"\n" {
+			t.Errorf("exit %d, stderr:\n%s", r.code, r.stderr)
 		}
 	})
 	t.Run("not set", func(t *testing.T) {
 		if err := os.Unsetenv(envAPIURL); err != nil {
 			t.Fatal(err)
 		}
-		cfg, err := resolveScanConfig(scanFlags{}, System(nil).LookupEnv)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if got := cfg.baseURL.String(); got != defaultAPIURL {
-			t.Errorf("selected %s, want %s", got, defaultAPIURL)
+		dialed := recordDials(t)
+		r := run(t, strings.NewReader(testStateString))
+		if want := []string{"app.stateradar.io:443"}; r.code != ExitError || !slices.Equal(*dialed, want) {
+			t.Errorf("exit %d, dialed %q, want exit 1 and %q; stderr:\n%s", r.code, *dialed, want, r.stderr)
 		}
 	})
+}
+
+// recordDials replaces the transport the client clones, until the test ends,
+// with one that notes the address of each connection and never opens one. So
+// a run that selects the default deployment sends nothing, with or without the
+// guard of loopback_only_test.go.
+func recordDials(t *testing.T) *[]string {
+	t.Helper()
+	var dialed []string
+	original := http.DefaultTransport
+	t.Cleanup(func() { http.DefaultTransport = original })
+	http.DefaultTransport = &http.Transport{DialContext: func(_ context.Context, _, address string) (net.Conn, error) {
+		dialed = append(dialed, address)
+		return nil, errors.New("no connection is opened in this test")
+	}}
+	return &dialed
 }
 
 func TestAPIAddress_FlagWithoutAValue(t *testing.T) {

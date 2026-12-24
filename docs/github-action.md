@@ -94,8 +94,9 @@ as literal values or repository variables, not from event data or
 `version` can select an older attested release, and `state-file` names the
 file that is uploaded.
 
-**For a deployment other than the default, make sure that `api-url` is not
-empty.** The Action treats an empty `api-url` like one that was left out, and
+**For a deployment other than the default, make sure that the scan gets your
+address**, as a non-empty `api-url` or a non-empty `STATERADAR_API_URL` in the
+job. The Action treats an empty `api-url` like one that was left out, and
 GitHub's
 [contexts reference](https://docs.github.com/en/actions/reference/workflows-and-actions/contexts)
 says that a configuration variable that has not been set gives an empty

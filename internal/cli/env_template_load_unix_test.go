@@ -114,7 +114,7 @@ func TestEnvTemplateLoad_KeepsTheSelectedEndpoint(t *testing.T) {
 	}
 }
 
-// Each way a template can lose the address, which the test above must be able to
+// Ways a template can lose the address, which the test above must be able to
 // see. That test prints what problem returns, so problem must not repeat a value
 // whatever is wrong with the template.
 func TestEnvTemplateLoad_ProblemsRepeatNoValue(t *testing.T) {
