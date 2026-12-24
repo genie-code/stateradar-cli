@@ -21,6 +21,7 @@ way reports the module version Go recorded, or `dev`.
 ```bash
 make test           # go test -race -count=1 ./...
 make test-isolated  # the same in a container with no network and no home directory
+make run-isolated   # a scan by the CLI there, against a fake API
 make isolation-check # proof that the isolation holds
 make lint           # golangci-lint, pinned image
 make vuln           # govulncheck, pinned version
@@ -34,9 +35,10 @@ make ci-local       # every CI check, on a clean checkout of HEAD
 
 Every target needs awk and a readable `tools/Dockerfile`: make takes the tool
 images from it when it starts (see "Tool versions"), so a malformed file stops
-every target, not only the Docker ones. `test`, `test-isolated`, `vuln` and
-`fmt-check` run the Go toolchain (`test-isolated` only to ask its version).
-`test-isolated` and `isolation-check` need Docker and GNU tar. `lint`,
+every target, not only the Docker ones. `test`, `test-isolated`,
+`run-isolated`, `vuln` and `fmt-check` run the Go toolchain (the two isolated
+ones only to ask its version). `test-isolated`, `run-isolated` and
+`isolation-check` need Docker and GNU tar. `lint`,
 `actionlint`, `shellcheck` and `release-check` need Docker: they run pinned images, with
 no network and the sources mounted read-only, so a local run checks with the
 same releases as CI. `actionlint` and `release-check` also need jq and bash
@@ -99,13 +101,14 @@ runs on pushed tags that look like release versions (see
 The CLI's default address is the production deployment, so a run that loses
 its `--api-url` in a test, or by hand, sends its request there. `make test`
 and a binary started directly run as you, with your network, home directory
-and environment. Automated agents and reviewers use the isolated ways
-instead:
+and environment. Anyone reviewing a change, and any automation that runs the
+code on a developer machine, uses the isolated ways instead:
 
 ```bash
 make test-isolated
 scripts/run-isolated.sh go test -race -run TestScan ./internal/cli/
-scripts/run-isolated.sh go run ./cmd/stateradar version
+make run-isolated
+scripts/run-isolated.sh scripts/with-fake-api.sh stateradar scan --wait --format json /tmp/state.tfstate
 ```
 
 - `scripts/run-isolated.sh` runs a command in a container of the official
@@ -163,6 +166,10 @@ ends by itself after ten minutes if a killed script left it. Checks that run
 at the same time have a port each, and each accepts only its own listener's
 name.
 
+The check also shows, with a stand-in for `go`, that `make test` is refused in
+[isolation mode](#isolation-mode) before it starts `go` and starts it
+otherwise, and that a scan through `with-fake-api.sh` reaches the fake API.
+
 The local checks must not disturb the network of the machine they run on,
 which other work uses at the same time. For a container on a bridge network,
 Docker's default, it adds a network interface to the machine and removes it
@@ -197,6 +204,54 @@ and your files:
   container with no network. The test cases of these last three run on this
   machine too. None of them runs the CLI's binary outside a container.
 - The recipes of the Makefile and `ci-local.sh` itself.
+
+#### Running the CLI isolated
+
+`scripts/with-fake-api.sh` builds the CLI inside the container, starts a fake
+API there on 127.0.0.1:8080 (`internal/fakeapi`), runs the command it is given
+and exits with its status. The command finds `stateradar` on `PATH`, a small
+made-up state in `/tmp/state.tfstate`, and the CLI's address, token and
+project variables set for the fake API, the token a made-up one. Without a
+command it runs `stateradar scan --wait /tmp/state.tfstate`. The command gets
+no standard input; `bash -c '...'` runs several commands, or a pipe.
+
+The fake API answers the three requests of a scan with fixed data: one drifted
+resource out of two. It checks neither the token nor the upload, so it shows
+what the CLI does with an answer, not what a deployment would answer. Outside
+an isolated run the script starts nothing.
+
+#### Isolation mode
+
+`STATERADAR_REQUIRE_ISOLATION=1`, exported in a shell or by the tool that
+starts commands, makes `make` refuse the target that runs the tests on this
+machine, before it starts `go`:
+
+| To | Isolated command | Refused in isolation mode |
+|---|---|---|
+| run the tests | `make test-isolated`, or `scripts/run-isolated.sh go test ...` for some of them | `make test` |
+| run the CLI | `make run-isolated`, or `scripts/run-isolated.sh scripts/with-fake-api.sh COMMAND` | no target runs it |
+| validate a commit | `make ci-local`, which runs the tests isolated | |
+
+Any other value than `0` refuses too, `true` or `no` included; unset, blank and
+`0` leave `make test` as it is. For one command that is meant to run on this machine,
+set it to `0` there:
+
+```bash
+STATERADAR_REQUIRE_ISOLATION=0 make test
+```
+
+That is for an operation the owner of the environment asked for. No file or
+script may set it that way to run the code; the isolation check sets it to try
+the target with a stand-in for `go`.
+
+The refusal of `make test` is all the mode enforces. The rest is an
+instruction: to choose the isolated command, and to use the override only when
+asked. `go test`, `go run` and a built binary are not refused and run with the
+environment of the shell that starts them; a CLI started that way without an
+address uses the production deployment. `docker run` is not refused either. The
+mode guards against
+an accident, not against someone who turns it off. It is a setting of the
+build tooling, which the CLI does not read, so `env.example` does not list it.
 
 ### Shell scripts
 
