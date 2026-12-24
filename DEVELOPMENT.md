@@ -142,15 +142,40 @@ above. Another answer ends the run before the command. It does not check the
 user, seccomp, the other namespaces or mounts at or below `/dev`, `/proc` and
 `/sys`.
 
-`make isolation-check` (`scripts/check-isolation.sh`) starts a listener on a
-literal address in a container, checks that an ordinary container and this
-machine reach it, and that the same probe gets the kernel's "Network is
-unreachable" through both scripts and sees none of the files and variables
-planted for it. It then runs `isolated-entry.sh` in containers that each break
-one of the rules it checks, which must all be refused. Its messages never
-repeat what the probe printed: last, it runs itself against stand-ins for
-Docker and bubblewrap that print a planted value and make its checks fail, and
-looks for that value in its own output. It needs no other host.
+`make isolation-check` (`scripts/check-isolation.sh`) starts a listener on this
+machine, checks that a container on this machine's network (`--network host`)
+and this machine itself reach it, and that the same probe gets the kernel's
+"Network is unreachable" through both scripts and sees none of the files and
+variables planted for it. It then runs `isolated-entry.sh` in containers that
+each break one of the rules it checks, which must all be refused. Its messages
+never repeat what the probe printed: before it starts a container, it runs
+itself against stand-ins for Docker and bubblewrap that print a planted value
+and make its checks fail, and looks for that value in its own output. It needs
+no other host.
+
+The listener is a process in a container on this machine's network, bound to
+one address, the one this machine has on Docker's default bridge network
+(which must be enabled), at a free port the kernel picks. It answers every
+connection with its container's name and reads nothing. This machine can
+connect to it, and so can a container or another host that has a route to that
+address, unless a firewall forbids it. It is removed when the script ends, and
+ends by itself after ten minutes if a killed script left it. Checks that run
+at the same time have a port each, and each accepts only its own listener's
+name.
+
+The local checks must not disturb the network of the machine they run on,
+which other work uses at the same time. For a container on a bridge network,
+Docker's default, it adds a network interface to the machine and removes it
+again when the container ends, and other programs on the machine can see such
+changes. So the containers the `Makefile` and `scripts/` start get
+`--network none`, another container's network or `--network host`, and none
+publishes a port. That is the means, not a rule of its own: a check that cannot
+do without a bridge network needs a reason and a review. Before it starts a
+container, `check-isolation.sh` fails if one that it or `run-isolated.sh` would
+start has another network, as its stand-in for Docker sees it, and
+`scripts/test-action.sh` fails for a container of the check targets in the
+`Makefile` that is not given `--network none`. Both guard against an accidental
+change; for the containers other scripts start, review is the control.
 
 This guards against mistakes, not against code written to escape a container
 or a sandbox, and nothing stops a test or a binary from being started without

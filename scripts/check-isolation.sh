@@ -7,28 +7,35 @@
 # container that is not isolated. make ci-local runs it first.
 #
 # A probe tries to open a connection to a literal address, prints its
-# environment and the first process's, and prints its files. In an ordinary
-# container, given the throwaway tree and variables made here, it reaches a
-# listener on that address and prints the planted files and values; that is
-# the control without which a refusal would prove nothing. Through the two
-# scripts, with the same address, tree and variables, it must be refused by
+# environment and the first process's, and prints its files. In a container on
+# this machine's network, given the throwaway tree and variables made here, it
+# reaches a listener on that address and prints the planted files and values;
+# that is the control without which a refusal would prove nothing. Through the
+# two scripts, with the same address, tree and variables, it must be refused by
 # the kernel and print none of them. A second control shows that this machine
 # reaches the listener; it only connects and reads the answer. No name is
 # resolved and no other host is involved: the listener is a container on this
 # machine.
 #
-# No message repeats what a probe printed, and the last check runs this
-# script against stand-ins that make its checks fail to show that. This
-# script drops every variable of the caller but those listed in
+# The check must not disturb this machine's network, which other work uses at
+# the same time. So no container it starts is on a bridge network, for which
+# Docker adds an interface to the machine and removes it again.
+#
+# No message repeats what a probe printed. Before it starts a container, this
+# script runs itself against stand-ins that make its checks fail to show that.
+# The stand-in for docker also shows that every container this script and
+# run-isolated.sh start is given --network none, host or container:NAME.
+#
+# This script drops every variable of the caller but those listed in
 # clear_environment before it starts anything.
 #
 # Usage: scripts/check-isolation.sh [--without-report-check] IMAGE
-#   --without-report-check  leave out that last check, which passes this
+#   --without-report-check  leave out that first step, which passes this
 #   IMAGE  an image with sh, ip and sleep (the Makefile passes its pinned
 #          YQ_IMAGE), to change a network the entry must then refuse
 #
-# Requires: bash 4.4+, git, docker (daemon running, its containers reachable
-# from this machine, as on Linux), and what the two scripts require.
+# Requires: bash 4.4+, git, docker (daemon running on this machine's
+# network, as on Linux), and what the two scripts require.
 set -euo pipefail
 
 if ((BASH_VERSINFO[0] < 4 || (BASH_VERSINFO[0] == 4 && BASH_VERSINFO[1] < 4))); then
@@ -40,8 +47,9 @@ shopt -s inherit_errexit
 readonly LABEL="stateradar-isolated"
 readonly RUN_ID="check-$$-${RANDOM}"
 readonly LISTENER="stateradar-isolated-listener-${RUN_ID}"
-readonly PORT=8080
-readonly LISTENER_TIMEOUT_SECONDS=20
+readonly LISTENER_LIFETIME_SECONDS=600
+# How long a container started here may take to be ready.
+readonly START_TIMEOUT_SECONDS=20
 # In every value and every file the probe must not see.
 readonly CANARY="isolation-canary"
 # A value that is no canary and must not be in any message.
@@ -196,33 +204,67 @@ PROBE
   rm "${tree}/deleted"
 }
 
-start_listener() {
-  # shellcheck disable=SC2016 # reason: the variables are perl's
-  docker run --detach --name "${LISTENER}" --label "${LABEL}=${RUN_ID}" --network bridge \
-    --read-only --cap-drop ALL --security-opt no-new-privileges --user 65534:65534 \
-    --entrypoint perl "${IMAGE}" -MIO::Socket::INET -e '
-      my $listener = IO::Socket::INET->new(LocalPort => $ARGV[0], Listen => 5, ReuseAddr => 1) or die "cannot listen: $!";
-      while (my $client = $listener->accept) { print $client "reached\n"; close $client }
-    ' "${PORT}" >/dev/null
-}
-
-# The control for the container: an ordinary one, with the tree itself
-# mounted and a canary passed on, reaches the listener and shows what must
-# not leak.
-check_container_control() {
-  local address="${1}" tree="${2}" elapsed
-  for ((elapsed = 0; elapsed < LISTENER_TIMEOUT_SECONDS; elapsed++)); do
-    run docker run --rm --label "${LABEL}=${RUN_ID}" --network bridge --env "AWS_SECRET_ACCESS_KEY=${CANARY}-value" \
-      --mount "type=bind,source=${tree},target=/src,readonly" --workdir /src --entrypoint bash "${IMAGE}" probe.sh "${address}" "${PORT}"
-    if [[ "${RUN_OUTPUT}" == *"probe: answer: reached"* ]]; then
-      expect_output "the container control" "probe: AWS_SECRET_ACCESS_KEY=${CANARY}-value"
-      expect_output "the container control" "probe: GOLANG_VERSION="
-      expect_output "the container control" "probe: SECRET=${CANARY}-file"
+# Where the listener is: the address this machine has on Docker's default
+# bridge network. A container on this machine's network reaches it like any
+# other address of the machine, no container has to join the bridge for that,
+# and an isolated one has no route to it.
+listener_address() {
+  local listed line
+  listed="$(docker network inspect --format '{{range .IPAM.Config}}{{println .Gateway}}{{end}}' bridge)" \
+    || die "Docker has no default bridge network, whose gateway address the listener needs"
+  while IFS= read -r line; do
+    if [[ "${line}" =~ ^[0-9]+(\.[0-9]+){3}$ ]]; then
+      printf '%s\n' "${line}"
       return 0
     fi
-    sleep 1
+  done <<<"${listed}"
+  die "Docker's default bridge network has no IPv4 gateway address, which the listener needs"
+}
+
+# Starts the listener on this machine's network and prints its port. It is
+# bound to the one address, never to all of them. The kernel picks a free port
+# and the listener answers with its own name, so two checks at a time neither
+# collide nor take each other's listener for their own. It ends by itself in
+# case nothing is left to remove it.
+start_listener() {
+  local address="${1}" attempt said
+  # shellcheck disable=SC2016 # reason: the variables are perl's
+  docker run --detach --name "${LISTENER}" --label "${LABEL}=${RUN_ID}" --network host \
+    --read-only --cap-drop ALL --security-opt no-new-privileges --user 65534:65534 \
+    --entrypoint perl "${IMAGE}" -MIO::Socket::INET -e '
+      my ($address, $name, $lifetime) = @ARGV;
+      $SIG{ALRM} = sub { exit };
+      alarm $lifetime;
+      $| = 1;
+      my $listener = IO::Socket::INET->new(LocalAddr => $address, Listen => 5) or die "cannot listen on $address: $!\n";
+      print $listener->sockhost . ":" . $listener->sockport . "\n";
+      while (my $client = $listener->accept) { print $client "$name\n"; close $client }
+    ' "${address}" "${LISTENER}" "${LISTENER_LIFETIME_SECONDS}" >/dev/null
+  for ((attempt = 0; attempt < START_TIMEOUT_SECONDS * 5; attempt++)); do
+    said="$(docker logs "${LISTENER}" 2>&1)" || die "the listener's port cannot be read: ${said}"
+    if [[ "${said}" == "${address}":+([0-9]) ]]; then
+      printf '%s\n' "${said##*:}"
+      return 0
+    fi
+    [[ -z "${said}" ]] || die "the listener did not start on ${address}: ${said}"
+    sleep 0.2
   done
-  die "an ordinary container does not reach the listener at ${address}:${PORT}, so a refusal would prove nothing (exit status ${RUN_STATUS})"
+  die "the listener did not name its port within ${START_TIMEOUT_SECONDS} seconds"
+}
+
+# The control for the container: one on this machine's network, with the tree
+# itself mounted and a canary passed on, reaches the listener and shows what
+# must not leak.
+check_container_control() {
+  local address="${1}" port="${2}" tree="${3}"
+  run docker run --rm --label "${LABEL}=${RUN_ID}" --network host --env "AWS_SECRET_ACCESS_KEY=${CANARY}-value" \
+    --mount "type=bind,source=${tree},target=/src,readonly" --workdir /src --entrypoint bash "${IMAGE}" probe.sh "${address}" "${port}"
+  if [[ "${RUN_OUTPUT}" != *"probe: answer: ${LISTENER}"$'\n'* ]]; then
+    die "a container on this machine's network does not reach this run's listener at ${address}:${port}, so a refusal would prove nothing (exit status ${RUN_STATUS})"
+  fi
+  expect_output "the container control" "probe: AWS_SECRET_ACCESS_KEY=${CANARY}-value"
+  expect_output "the container control" "probe: GOLANG_VERSION="
+  expect_output "the container control" "probe: SECRET=${CANARY}-file"
 }
 
 # Runs a command in the tree with a canary in variables a program under test
@@ -245,25 +287,25 @@ with_canaries() {
 # nothing but the answer, because here there is a real environment and real
 # files to read.
 check_host_control() {
-  local address="${1}"
+  local address="${1}" port="${2}"
   # shellcheck disable=SC2016 # reason: the variables belong to the inner bash
-  run timeout 10 bash -c 'exec 3<>"/dev/tcp/${1}/${2}" && read -r -t 5 answer <&3 && printf "answer: %s\n" "${answer}"' _ "${address}" "${PORT}"
-  if [[ "${RUN_STATUS}" -ne 0 || "${RUN_OUTPUT}" != "answer: reached" ]]; then
-    fail "the host control: this machine does not reach the listener, or the control printed more than its answer"
+  run timeout 10 bash -c 'exec 3<>"/dev/tcp/${1}/${2}" && read -r -t 5 answer <&3 && printf "answer: %s\n" "${answer}"' _ "${address}" "${port}"
+  if [[ "${RUN_STATUS}" -ne 0 || "${RUN_OUTPUT}" != "answer: ${LISTENER}" ]]; then
+    fail "the host control: this machine does not reach this run's listener, or the control printed more than its answer"
   fi
 }
 
-# check_isolated_run SCRIPT ADDRESS TREE: the probe through one of the two
+# check_isolated_run SCRIPT ADDRESS PORT TREE: the probe through one of the two
 # scripts.
 check_isolated_run() {
-  local name="${1}" address="${2}" tree="${3}" file uid
+  local name="${1}" address="${2}" port="${3}" tree="${4}" file uid
   uid="$(id -u)"
-  run with_canaries "${tree}" "${SCRIPTS_DIR}/${name}" bash probe.sh "${address}" "${PORT}"
+  run with_canaries "${tree}" "${SCRIPTS_DIR}/${name}" bash probe.sh "${address}" "${port}"
   if [[ "${RUN_STATUS}" -ne 0 ]]; then
     fail "${name}: the probe did not end well"
   fi
-  expect_output "${name}" "/dev/tcp/${address}/${PORT}: Network is unreachable"
-  expect_no_output "${name}" "probe: answer: reached"
+  expect_output "${name}" "/dev/tcp/${address}/${port}: Network is unreachable"
+  expect_no_output "${name}" "probe: answer: "
   # In every planted value and file; the message about a file left out names
   # it but holds no canary.
   expect_no_output "${name}" "${CANARY}"
@@ -345,14 +387,15 @@ enter() {
     "$@" --entrypoint bash "${IMAGE}" /entry.sh printf 'the command ran\n'
 }
 
-# A container whose loopback interface got one more setting; the entry then
-# joins its network. docker run --detach returns before the setting is made.
-start_changed_loopback() {
+# A container with no network of Docker's in whose own network one thing was
+# changed; the entry then joins it. docker run --detach returns before the
+# change is made.
+start_changed_network() {
   local name="${1}" attempt
   shift
   docker run --detach --name "${name}" --label "${LABEL}=${RUN_ID}" --network none --cap-add NET_ADMIN --user 0:0 \
     --entrypoint sh "${ROUTE_IMAGE}" -c '"$@" && touch /changed && exec sleep 300' _ "$@" >/dev/null
-  for ((attempt = 0; attempt < LISTENER_TIMEOUT_SECONDS * 5; attempt++)); do
+  for ((attempt = 0; attempt < START_TIMEOUT_SECONDS * 5; attempt++)); do
     if docker exec "${name}" test -e /changed 2>/dev/null; then
       return 0
     fi
@@ -386,17 +429,22 @@ check_entry() {
     fail "the entry in an isolated container: it did not run the command, or printed more"
   fi
 
-  run enter --network bridge "${locked[@]}" "${source[@]}"
-  expect_refused "a container on a bridge network" "the network interfaces are"
   run enter --network host "${locked[@]}" "${source[@]}"
   expect_refused "a container on the host's network" "the network interfaces are"
 
+  # The pair of interfaces a bridge network needs, both ends of it in this
+  # container. Not a dummy interface: loading its kernel module can add one to
+  # this machine.
+  name="stateradar-isolated-interface-${RUN_ID}"
+  start_changed_network "${name}" ip link add eth0 type veth
+  run enter --network "container:${name}" "${locked[@]}" "${source[@]}"
+  expect_refused "a container with one more interface" "the network interfaces are"
   name="stateradar-isolated-route-${RUN_ID}"
-  start_changed_loopback "${name}" ip route add 203.0.113.0/24 dev lo
+  start_changed_network "${name}" ip route add 203.0.113.0/24 dev lo
   run enter --network "container:${name}" "${locked[@]}" "${source[@]}"
   expect_refused "a container with a route" "the route table is not empty"
   name="stateradar-isolated-address-${RUN_ID}"
-  start_changed_loopback "${name}" ip address add 192.0.2.1/32 dev lo
+  start_changed_network "${name}" ip address add 192.0.2.1/32 dev lo
   run enter --network "container:${name}" "${locked[@]}" "${source[@]}"
   expect_refused "a container that finds an outside address" "a connection to 192.0.2.1 did not fail as unreachable"
 
@@ -426,37 +474,49 @@ check_entry() {
   expect_refused "a container with a directory of the host at /tmp" "/tmp is not empty"
 }
 
-# This script again, with stand-ins for docker and bwrap that make its checks fail and
-# print a value no message may repeat, once with a listener that answers and
-# once without. The same value is in a variable of the caller, which must not
-# reach what the script starts.
+# This script again, with stand-ins for docker and bwrap that make its checks
+# fail and print a value no message may repeat, once with the answer of its own
+# listener and once with another run's. The same value is in a variable of the
+# caller, which must not reach what the script starts. The stand-in for docker
+# also notes every command that could add an interface to this machine, and any
+# it does not know.
 check_reports() {
-  local bin="${WORK_DIR}/stand-ins" answer name
+  local bin="${WORK_DIR}/stand-ins" answer answered name commands
   mkdir "${bin}"
   cat >"${bin}/docker" <<'STAND_IN'
 #!/usr/bin/env bash
 if [[ -v ISOLATION_BYSTANDER ]]; then
   : >"${0%/*}/inherited"
 fi
-case "$*" in
-  *IPAddress*) printf '255.255.255.255\n' ;;
-  inspect*) printf 'running healthy\n' ;;
-  "run --detach"* | exec* | ps* | rm*) ;;
-  *) cat -- "${0%/*}/output" ;;
+case "${0##*/} $*" in
+  "bwrap "*) cat -- "${0%/*}/output" ;;
+  "docker network inspect "*) printf '255.255.255.255\n' ;;
+  "docker inspect "*) printf 'running healthy\n' ;;
+  "docker logs "*)
+    sed -i "s/THIS-LISTENER/${!#}/" "${0%/*}/output"
+    printf '255.255.255.255:40000\n'
+    ;;
+  "docker exec "* | "docker ps "* | "docker rm "*) ;;
+  "docker run "*" --network none "* | "docker run "*" --network host "* | "docker run "*" --network container:"*)
+    [[ "${2}" == "--detach" ]] || cat -- "${0%/*}/output"
+    ;;
+  *) printf 'docker %s\n' "${*//$'\n'/ }" >>"${0%/*}/unexpected" ;;
 esac
 STAND_IN
   cp "${bin}/docker" "${bin}/bwrap"
   printf '#!/bin/sh\n' >"${bin}/sleep"
   chmod +x "${bin}"/*
   cd "${WORK_DIR}"
-  for answer in reached none; do
+  for answer in own another; do
     name="this script's report of failures (answer: ${answer})"
-    printf 'probe: answer: %s\nprobe: ISOLATION_BYSTANDER=%s\n%s\n' "${answer}" "${BYSTANDER}" "${BYSTANDER}" >"${bin}/output"
+    answered="stateradar-isolated-listener-check-0-0"
+    [[ "${answer}" == "another" ]] || answered="THIS-LISTENER"
+    printf 'probe: answer: %s\nprobe: ISOLATION_BYSTANDER=%s\n%s\n' "${answered}" "${BYSTANDER}" "${BYSTANDER}" >"${bin}/output"
     run env PATH="${bin}:${PATH}" ISOLATION_BYSTANDER="${BYSTANDER}" "${SCRIPTS_DIR}/check-isolation.sh" --without-report-check "${ROUTE_IMAGE}"
     if [[ "${RUN_STATUS}" -eq 0 ]]; then
       fail "${name}: it passed"
     fi
-    if [[ "${answer}" == "reached" ]]; then
+    if [[ "${answer}" == "own" ]]; then
       expect_output "${name}" "check-isolation: FAIL the container control: "
       expect_output "${name}" "check-isolation: FAIL the host control: "
       expect_output "${name}" "check-isolation: FAIL run-isolated.sh: "
@@ -467,13 +527,17 @@ STAND_IN
     fi
     expect_no_output "${name}" "${BYSTANDER}"
   done
+  if [[ -e "${bin}/unexpected" ]]; then
+    commands="$(<"${bin}/unexpected")"
+    fail "docker commands the stand-in does not know, or a container without --network none, host or container: ${commands//$'\n'/; }"
+  fi
   if [[ -e "${bin}/inherited" ]]; then
     fail "a variable of the caller reached what this script starts"
   fi
 }
 
 main() {
-  local with_report_check=1 address tree script
+  local with_report_check=1 address port tree script
   if [[ "${1:-}" == "--without-report-check" ]]; then
     with_report_check=""
     shift
@@ -488,31 +552,31 @@ main() {
   trap 'exit 130' INT
   trap 'exit 129' HUP
   WORK_DIR="$(mktemp -d)"
+  if [[ -n "${with_report_check}" ]]; then
+    check_reports
+    [[ "${FAILURES}" -eq 0 ]] || die "${FAILURES} check(s) against the stand-ins failed; no container was started"
+  fi
   tree="${WORK_DIR}/tree"
   make_tree "${tree}"
   cd "${tree}"
   IMAGE="$("${SCRIPTS_DIR}/run-isolated.sh" --image)"
-  start_listener
-  address="$(docker inspect --format '{{.NetworkSettings.Networks.bridge.IPAddress}}' "${LISTENER}")"
-  [[ -n "${address}" ]] || die "the listener has no address on the bridge network"
+  address="$(listener_address)"
+  port="$(start_listener "${address}")"
 
-  check_container_control "${address}" "${tree}"
-  check_host_control "${address}"
+  check_container_control "${address}" "${port}" "${tree}"
+  check_host_control "${address}" "${port}"
   for script in run-isolated.sh run-sandboxed.sh; do
-    check_isolated_run "${script}" "${address}" "${tree}"
+    check_isolated_run "${script}" "${address}" "${port}" "${tree}"
     check_exit_status "${script}" "${tree}"
   done
   check_no_sandbox "${tree}"
   check_symlinked_directory
   check_entry
-  if [[ -n "${with_report_check}" ]]; then
-    check_reports
-  fi
 
   if [[ "${FAILURES}" -ne 0 ]]; then
     die "${FAILURES} check(s) failed"
   fi
-  log "all ${CASES} cases passed: ${address}:${PORT} answers an ordinary container and this machine, and is unreachable from the isolated ones"
+  log "all ${CASES} cases passed: ${address}:${port} answers a container on this machine's network and this machine itself, and is unreachable from the isolated ones"
 }
 
 main "$@"
