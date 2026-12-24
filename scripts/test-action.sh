@@ -29,8 +29,8 @@
 #   runs linux on amd64 or arm64 (otherwise the case says it was skipped).
 # - scripts/check-action-metadata.sh against copies of action.yml and the
 #   example workflows, each changed in one place.
-# - that the Makefile wires these checks (make -n), and what ci-local.sh runs,
-#   with a stand-in for make.
+# - that the Makefile wires these checks and gives its containers no network
+#   (make -n), and what ci-local.sh runs, with a stand-in for make.
 # - that action/*.sh holds none of a list of bash 4 constructs, since the
 #   macOS runner images have bash 3.2. The list is not complete, and no
 #   bash 3.2 runs here.
@@ -1385,8 +1385,8 @@ test_metadata() {
 # The Makefile runs these checks; a recipe that stops calling one would
 # otherwise pass unnoticed.
 test_wiring() {
-  local image="${1}" plan want
-  run_in "${ROOT}" env -u MAKEFLAGS -u GNUMAKEFLAGS -u MAKEFILES make -n actionlint shellcheck release-check action-check isolation-check test-isolated
+  local image="${1}" plan want containers
+  run_in "${ROOT}" env -u MAKEFLAGS -u GNUMAKEFLAGS -u MAKEFILES make -n actionlint lint shellcheck release-check action-check isolation-check test-isolated
   plan="${RUN_OUTPUT}"$'\n'
   for want in \
     "./scripts/check-workflow-expressions.sh .github/workflows/ci.yml .github/workflows/release.yml action.yml examples/github-actions/*.yml"$'\n' \
@@ -1402,6 +1402,14 @@ test_wiring() {
       fail "the Makefile does not run '${want%$'\n'}'"
     fi
   done
+  # On Docker's default network a container adds an interface to this machine,
+  # whose network the checks must not disturb.
+  containers="$(grep -E '^docker (run|create|build) ' <<<"${plan}")" || fail "make -n shows no container, so their networks were not checked"
+  while IFS= read -r want; do
+    if [[ "${want}" != *" --network none "* ]]; then
+      fail "the Makefile starts a container without --network none: ${want}"
+    fi
+  done <<<"${containers}"
   run_in "${ROOT}" grep -c $'^\t./scripts/test-action.sh dist ' Makefile
   if [[ "${RUN_OUTPUT}" != "2" ]]; then
     fail "the Makefile runs test-action.sh ${RUN_OUTPUT} times, expected in release-check and action-check"
