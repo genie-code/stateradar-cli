@@ -5,13 +5,7 @@ package cli
 
 import (
 	"bytes"
-	"context"
-	"errors"
-	"io"
-	"net"
-	"net/http"
 	"os"
-	"slices"
 	"strings"
 	"testing"
 )
@@ -138,53 +132,36 @@ func TestAPIAddress_Selection(t *testing.T) {
 }
 
 // Runs in the process's own environment, as main starts them, which keeps an
-// empty variable apart from one that is not set.
+// empty variable apart from one that is not set. The state cannot be read, so
+// no run gets as far as making a client, let alone a request. That the state
+// was asked for shows that the address was accepted; which one it is,
+// TestAPIAddress_Selection checks.
 func TestAPIAddress_FromTheProcessEnvironment(t *testing.T) {
 	t.Setenv(envAPIURL, "")
 	t.Setenv(envProject, itoa(testProject))
 	t.Setenv(envAuth, testToken)
-	run := func(t *testing.T, stdin io.Reader) result {
+	check := func(t *testing.T, wantRead bool, wantError string) {
+		t.Helper()
+		state := &readCounter{}
 		var stdout, stderr bytes.Buffer
 		env := System([]string{"scan"})
-		env.Stdin, env.StdinIsTerminal, env.Stdout, env.Stderr = stdin, false, &stdout, &stderr
+		env.Stdin, env.StdinIsTerminal, env.Stdout, env.Stderr = state, false, &stdout, &stderr
 		code := Run(t.Context(), env)
-		r := result{code: code, stdout: stdout.String(), stderr: stderr.String()}
-		assertNoSecrets(t, r)
-		return r
+		if want := "stateradar scan: " + wantError + "\n"; code != ExitError || stderr.String() != want || stdout.Len() != 0 {
+			t.Errorf("exit %d, stdout %q, stderr:\n%s\nwant exit 1 and only:\n%s", code, stdout.String(), stderr.String(), want)
+		}
+		if read := state.reads > 0; read != wantRead {
+			t.Errorf("the state was read: %v, want %v", read, wantRead)
+		}
 	}
 
-	t.Run("set but empty", func(t *testing.T) {
-		r := run(t, &readCounter{})
-		if r.code != ExitError || r.stderr != "stateradar scan: "+emptyVariableError+"\n" {
-			t.Errorf("exit %d, stderr:\n%s", r.code, r.stderr)
-		}
-	})
+	t.Run("set but empty", func(t *testing.T) { check(t, false, emptyVariableError) })
 	t.Run("not set", func(t *testing.T) {
 		if err := os.Unsetenv(envAPIURL); err != nil {
 			t.Fatal(err)
 		}
-		dialed := recordDials(t)
-		r := run(t, strings.NewReader(testStateString))
-		if want := []string{"app.stateradar.io:443"}; r.code != ExitError || !slices.Equal(*dialed, want) {
-			t.Errorf("exit %d, dialed %q, want exit 1 and %q; stderr:\n%s", r.code, *dialed, want, r.stderr)
-		}
+		check(t, true, "the state could not be read")
 	})
-}
-
-// recordDials replaces the transport the client clones, until the test ends,
-// with one that notes the address of each connection and never opens one. So
-// a run that selects the default deployment sends nothing, with or without the
-// guard of loopback_only_test.go.
-func recordDials(t *testing.T) *[]string {
-	t.Helper()
-	var dialed []string
-	original := http.DefaultTransport
-	t.Cleanup(func() { http.DefaultTransport = original })
-	http.DefaultTransport = &http.Transport{DialContext: func(_ context.Context, _, address string) (net.Conn, error) {
-		dialed = append(dialed, address)
-		return nil, errors.New("no connection is opened in this test")
-	}}
-	return &dialed
 }
 
 func TestAPIAddress_FlagWithoutAValue(t *testing.T) {
