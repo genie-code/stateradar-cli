@@ -32,7 +32,7 @@ test-isolated:
 	./scripts/run-isolated.sh go test -race -count=1 ./...
 
 # Proves that run-isolated.sh and run-sandboxed.sh isolate, against a
-# listener an ordinary container and this machine reach. ci-local runs it
+# listener this machine and a container on its network reach. ci-local runs it
 # first.
 isolation-check:
 	./scripts/check-isolation.sh $(YQ_IMAGE)

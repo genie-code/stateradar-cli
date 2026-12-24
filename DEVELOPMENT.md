@@ -172,10 +172,15 @@ changes. So the containers the `Makefile` and `scripts/` start get
 publishes a port. That is the means, not a rule of its own: a check that cannot
 do without a bridge network needs a reason and a review. Before it starts a
 container, `check-isolation.sh` fails if one that it or `run-isolated.sh` would
-start has another network, as its stand-in for Docker sees it, and
-`scripts/test-action.sh` fails for a container of the check targets in the
-`Makefile` that is not given `--network none`. Both guard against an accidental
-change; for the containers other scripts start, review is the control.
+start has another network, as its stand-in for Docker sees it.
+`scripts/test-action.sh` reads what `make -n` prints for the check targets it
+names, and fails for a line there that starts with `docker run`, `create` or
+`build` and lacks `--network none`. Both guard against an accidental change;
+for the containers other scripts start, review is the control.
+
+`make ci-local` runs the isolation check of the commit it checks. A branch cut
+before that check kept off bridge networks still runs the old one, so rebase
+it onto `main` first.
 
 This guards against mistakes, not against code written to escape a container
 or a sandbox, and nothing stops a test or a binary from being started without

@@ -256,8 +256,12 @@ start_listener() {
 # itself mounted and a canary passed on, reaches the listener and shows what
 # must not leak.
 check_container_control() {
-  local address="${1}" port="${2}" tree="${3}"
-  run docker run --rm --label "${LABEL}=${RUN_ID}" --network host --env "AWS_SECRET_ACCESS_KEY=${CANARY}-value" \
+  local address="${1}" port="${2}" tree="${3}" uid gid
+  uid="$(id -u)"
+  gid="$(id -g)"
+  run docker run --rm --label "${LABEL}=${RUN_ID}" --network host \
+    --cap-drop ALL --security-opt no-new-privileges --user "${uid}:${gid}" \
+    --env "AWS_SECRET_ACCESS_KEY=${CANARY}-value" \
     --mount "type=bind,source=${tree},target=/src,readonly" --workdir /src --entrypoint bash "${IMAGE}" probe.sh "${address}" "${port}"
   if [[ "${RUN_OUTPUT}" != *"probe: answer: ${LISTENER}"$'\n'* ]]; then
     die "a container on this machine's network does not reach this run's listener at ${address}:${port}, so a refusal would prove nothing (exit status ${RUN_STATUS})"
@@ -493,7 +497,8 @@ case "${0##*/} $*" in
   "docker network inspect "*) printf '255.255.255.255\n' ;;
   "docker inspect "*) printf 'running healthy\n' ;;
   "docker logs "*)
-    sed -i "s/THIS-LISTENER/${!#}/" "${0%/*}/output"
+    output="$(<"${0%/*}/output")"
+    printf '%s\n' "${output//THIS-LISTENER/${!#}}" >"${0%/*}/output"
     printf '255.255.255.255:40000\n'
     ;;
   "docker exec "* | "docker ps "* | "docker rm "*) ;;
@@ -529,7 +534,7 @@ STAND_IN
   done
   if [[ -e "${bin}/unexpected" ]]; then
     commands="$(<"${bin}/unexpected")"
-    fail "docker commands the stand-in does not know, or a container without --network none, host or container: ${commands//$'\n'/; }"
+    fail "docker commands the stand-in does not know, or a container without --network none, host or container:NAME: ${commands//$'\n'/; }"
   fi
   if [[ -e "${bin}/inherited" ]]; then
     fail "a variable of the caller reached what this script starts"
