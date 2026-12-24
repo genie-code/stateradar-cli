@@ -1,4 +1,4 @@
-.PHONY: build test test-isolated isolation-check lint vuln fmt-check actionlint shellcheck release-check action-check release-dist ci-local clean
+.PHONY: build test refuse-unisolated run-isolated test-isolated isolation-check lint vuln fmt-check actionlint shellcheck release-check action-check release-dist ci-local clean
 
 # Every tool image is named once, by version tag, in tools/Dockerfile, which
 # Dependabot reads (it does not read a Makefile). tool_image takes the stage
@@ -25,15 +25,32 @@ build:
 test:
 	go test -race -count=1 ./...
 
+# make test runs the code as you, with your network, home directory and
+# environment. While STATERADAR_REQUIRE_ISOLATION is set to anything but 0,
+# make stops here before it starts it (DEVELOPMENT.md, "Isolation mode").
+# $(error) stops make -i too, and $(value) reads the variable without
+# expanding what it holds.
+test: refuse-unisolated
+
+refuse-unisolated:
+	$(if $(filter-out 0,$(value STATERADAR_REQUIRE_ISOLATION)),$(error STATERADAR_REQUIRE_ISOLATION is set, so make test does not run on this machine; use make test-isolated (DEVELOPMENT.md, "Isolation mode")))
+
+# The CLI in the container test-isolated uses, scanning against a fake API.
+# To run a command of your own there: scripts/run-isolated.sh
+# scripts/with-fake-api.sh COMMAND
+run-isolated:
+	./scripts/run-isolated.sh ./scripts/with-fake-api.sh
+
 # The same tests on a copy of the working tree in a container with no network,
-# no home directory and no variable of the caller. For part of them, or
-# to run the CLI: scripts/run-isolated.sh go run ./cmd/stateradar version
+# no home directory and no variable of the caller. For part of them:
+# scripts/run-isolated.sh go test -race -run TestScan ./internal/cli/
 test-isolated:
 	./scripts/run-isolated.sh go test -race -count=1 ./...
 
 # Proves that run-isolated.sh and run-sandboxed.sh isolate, against a
-# listener this machine and a container on its network reach. ci-local runs it
-# first.
+# listener this machine and a container on its network reach, that the
+# isolation mode refuses make test, and that the CLI runs isolated. ci-local
+# runs it first.
 isolation-check:
 	./scripts/check-isolation.sh $(YQ_IMAGE)
 

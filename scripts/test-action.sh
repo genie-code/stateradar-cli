@@ -1386,7 +1386,7 @@ test_metadata() {
 # otherwise pass unnoticed.
 test_wiring() {
   local image="${1}" plan want containers
-  run_in "${ROOT}" env -u MAKEFLAGS -u GNUMAKEFLAGS -u MAKEFILES make -n actionlint lint shellcheck release-check action-check isolation-check test-isolated
+  run_in "${ROOT}" env -u MAKEFLAGS -u GNUMAKEFLAGS -u MAKEFILES make -n actionlint lint shellcheck release-check action-check isolation-check test-isolated run-isolated
   plan="${RUN_OUTPUT}"$'\n'
   for want in \
     "./scripts/check-workflow-expressions.sh .github/workflows/ci.yml .github/workflows/release.yml action.yml examples/github-actions/*.yml"$'\n' \
@@ -1397,7 +1397,8 @@ test_wiring() {
     "--mount type=bind,source=./action,target=/mnt/action,readonly" \
     "./scripts/test-action.sh dist " \
     "./scripts/check-isolation.sh ${image}"$'\n' \
-    "./scripts/run-isolated.sh go test -race -count=1 ./..."$'\n'; do
+    "./scripts/run-isolated.sh go test -race -count=1 ./..."$'\n' \
+    "./scripts/run-isolated.sh ./scripts/with-fake-api.sh"$'\n'; do
     if [[ "${plan}" != *"${want}"* ]]; then
       fail "the Makefile does not run '${want%$'\n'}'"
     fi

@@ -21,6 +21,11 @@
 # the same time. So no container it starts is on a bridge network, for which
 # Docker adds an interface to the machine and removes it again.
 #
+# It also shows, with a stand-in for go, that the isolation mode of the
+# Makefile (STATERADAR_REQUIRE_ISOLATION) refuses make test before it starts
+# go, and that the CLI runs against a fake API in an isolated run
+# (scripts/with-fake-api.sh), which starts nothing on this machine.
+#
 # No message repeats what a probe printed. Before it starts a container, this
 # script runs itself against stand-ins that make its checks fail to show that.
 # The stand-in for docker also shows that every container this script and
@@ -34,8 +39,8 @@
 #   IMAGE  an image with sh, ip and sleep (the Makefile passes its pinned
 #          YQ_IMAGE), to change a network the entry must then refuse
 #
-# Requires: bash 4.4+, git, docker (daemon running on this machine's
-# network, as on Linux), and what the two scripts require.
+# Requires: bash 4.4+, git, make, awk, docker (daemon running on this
+# machine's network, as on Linux), and what the two scripts require.
 set -euo pipefail
 
 if ((BASH_VERSINFO[0] < 4 || (BASH_VERSINFO[0] == 4 && BASH_VERSINFO[1] < 4))); then
@@ -382,6 +387,83 @@ check_symlinked_directory() {
   expect_output "a tracked directory that is a symlink" "dir is a symlink"
 }
 
+# Runs a command from the root of this checkout with nothing in its
+# environment but a PATH that holds a stand-in for go and no other go, and the
+# given variables.
+#
+# in_checkout [NAME=VALUE...] COMMAND [ARGUMENT...]
+in_checkout() {
+  rm -f "${WORK_DIR}/go-started"
+  cd "${SCRIPTS_DIR}/.."
+  env -i PATH="${WORK_DIR}/checkout-bin" "$@"
+}
+
+expect_go_not_started() {
+  if [[ "${RUN_STATUS}" -eq 0 ]]; then
+    fail "${1}: it exited 0"
+  fi
+  if [[ -e "${WORK_DIR}/go-started" ]]; then
+    fail "${1}: it started go"
+  fi
+}
+
+# expect_go_started NAME ARGUMENTS: go was started once, with ARGUMENTS.
+expect_go_started() {
+  local started=""
+  if [[ -e "${WORK_DIR}/go-started" ]]; then
+    started="$(<"${WORK_DIR}/go-started")"
+  fi
+  if [[ "${RUN_STATUS}" -ne 0 || "${started}" != "${2}" ]]; then
+    fail "${1}: it did not run go ${2}"
+  fi
+}
+
+# The isolation mode of this checkout's Makefile: while the variable is set,
+# a target that runs the code on this machine starts no go. Unset, empty or 0,
+# it starts the go command it always did.
+check_mode() {
+  local bin="${WORK_DIR}/checkout-bin" mode="STATERADAR_REQUIRE_ISOLATION" tool found target value
+  local -A commands=([test]="test -race -count=1 ./...")
+  mkdir "${bin}"
+  for tool in awk bash git make; do
+    found="$(command -v "${tool}")"
+    ln -s "${found}" "${bin}/${tool}"
+  done
+  cat >"${bin}/go" <<'STAND_IN'
+#!/bin/sh
+echo "$*" >>"${0%/*}/../go-started"
+STAND_IN
+  chmod +x "${bin}/go"
+  for target in "${!commands[@]}"; do
+    for value in 1 true; do
+      run in_checkout "${mode}=${value}" make "${target}"
+      expect_go_not_started "make ${target} with ${mode}=${value}"
+      expect_output "make ${target} with ${mode}=${value}" "use make test-isolated"
+    done
+    for value in "" 0; do
+      run in_checkout "${mode}=${value}" make "${target}"
+      expect_go_started "make ${target} with ${mode}=${value}" "${commands[${target}]}"
+    done
+    run in_checkout make "${target}"
+    expect_go_started "make ${target} without ${mode}" "${commands[${target}]}"
+  done
+  run in_checkout scripts/with-fake-api.sh true
+  expect_go_not_started "with-fake-api.sh on this machine"
+  expect_output "with-fake-api.sh on this machine" "this is no isolated run"
+}
+
+# The CLI of this checkout through with-fake-api.sh: its scan reaches the fake
+# API and reports the drift found there, and its exit status is the script's.
+check_cli() {
+  local name="with-fake-api.sh"
+  cd "${SCRIPTS_DIR}/.."
+  run "${SCRIPTS_DIR}/run-isolated.sh" scripts/with-fake-api.sh stateradar scan --wait --fail-on-drift /tmp/state.tfstate
+  if [[ "${RUN_STATUS}" -ne 2 ]]; then
+    fail "${name}: a scan that finds drift exited ${RUN_STATUS}, expected 2"
+  fi
+  expect_output "${name}" "aws_s3_bucket fake "
+}
+
 # Runs isolated-entry.sh in a container like run-isolated.sh's but for the
 # arguments, which come last so that they win.
 enter() {
@@ -510,6 +592,7 @@ esac
 STAND_IN
   cp "${bin}/docker" "${bin}/bwrap"
   printf '#!/bin/sh\n' >"${bin}/sleep"
+  printf '#!/bin/sh\necho %s\n' "${BYSTANDER}" >"${bin}/make"
   chmod +x "${bin}"/*
   cd "${WORK_DIR}"
   for answer in own another; do
@@ -527,9 +610,11 @@ STAND_IN
       expect_output "${name}" "check-isolation: FAIL run-isolated.sh: "
       expect_output "${name}" "check-isolation: FAIL run-sandboxed.sh: "
       expect_output "${name}" "check-isolation: FAIL the entry in an isolated container: "
+      expect_output "${name}" "check-isolation: FAIL with-fake-api.sh: "
     else
       expect_output "${name}" "so a refusal would prove nothing"
     fi
+    expect_output "${name}" "check-isolation: FAIL make test "
     expect_no_output "${name}" "${BYSTANDER}"
   done
   if [[ -e "${bin}/unexpected" ]]; then
@@ -561,6 +646,7 @@ main() {
     check_reports
     [[ "${FAILURES}" -eq 0 ]] || die "${FAILURES} check(s) against the stand-ins failed; no container was started"
   fi
+  check_mode
   tree="${WORK_DIR}/tree"
   make_tree "${tree}"
   cd "${tree}"
@@ -577,11 +663,12 @@ main() {
   check_no_sandbox "${tree}"
   check_symlinked_directory
   check_entry
+  check_cli
 
   if [[ "${FAILURES}" -ne 0 ]]; then
     die "${FAILURES} check(s) failed"
   fi
-  log "all ${CASES} cases passed: ${address}:${port} answers a container on this machine's network and this machine itself, and is unreachable from the isolated ones"
+  log "all ${CASES} cases passed: ${address}:${port} answers a container on this machine's network and this machine itself, and is unreachable from the isolated ones, and make test is refused in isolation mode"
 }
 
 main "$@"
