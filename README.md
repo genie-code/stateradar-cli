@@ -42,7 +42,7 @@ Download an archive and the checksums file, check both, then unpack the
 binary. For linux on amd64, with the GitHub CLI:
 
 ```bash
-VERSION=0.1.0
+VERSION=0.3.0
 ARCHIVE="stateradar_${VERSION}_linux_amd64.tar.gz"
 WORKFLOW=https://github.com/genie-code/stateradar-cli/.github/workflows/release.yml
 gh release download "v${VERSION}" --repo genie-code/stateradar-cli \
@@ -90,11 +90,11 @@ What the checks prove:
 With Go 1.26 or later:
 
 ```bash
-go install github.com/genie-code/stateradar-cli/cmd/stateradar@v0.1.0
+go install github.com/genie-code/stateradar-cli/cmd/stateradar@v0.3.0
 ```
 
 This builds the CLI from source with your Go toolchain. The binary reports
-the module version Go recorded (`stateradar v0.1.0`). It is not attested:
+the module version Go recorded (`stateradar v0.3.0`). It is not attested:
 the attestations cover the release files only.
 
 ## Usage
@@ -428,9 +428,8 @@ A state encrypted by OpenTofu is refused by the API; pipe
   therefore cannot read a canceled scan from an API with the new name, and a
   later CLI cannot read one from an older API. The Action's `outcome` and
   `scan-status` outputs report the new name too.
-- The API does not check the CLI's version. No such check is built until the
-  first incompatible change to these routes needs one; that change decides
-  between a new `/api/v2` and a version signal in an API answer.
+- The API does not check the CLI's version. No such check is built. The rename
+  above did not need one, because no StateRadar service had users yet.
 
 ## Development
 

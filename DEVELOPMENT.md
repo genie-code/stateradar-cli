@@ -538,8 +538,8 @@ commit that is on `origin/main`.
 
    ```bash
    git fetch origin
-   git tag -a v0.1.0 -m "v0.1.0" origin/main
-   git push origin refs/tags/v0.1.0
+   git tag -a vX.Y.Z -m "vX.Y.Z" origin/main
+   git push origin refs/tags/vX.Y.Z
    ```
 
    An annotated and a lightweight tag are both accepted. A moving major tag
@@ -558,14 +558,14 @@ commit that is on `origin/main`.
 
    ```bash
    git fetch origin --tags
-   git rev-parse 'v0.2.0^{commit}'
-   git tag -f -a v0 -m "v0 -> v0.2.0" 'v0.2.0^{commit}'
+   git rev-parse 'vX.Y.Z^{commit}'
+   git tag -f -a v0 -m "v0 -> vX.Y.Z" 'vX.Y.Z^{commit}'
    git push --force origin refs/tags/v0
-   git ls-remote origin refs/tags/v0.2.0 'refs/tags/v0.2.0^{}' refs/tags/v0 'refs/tags/v0^{}'
+   git ls-remote origin refs/tags/vX.Y.Z 'refs/tags/vX.Y.Z^{}' refs/tags/v0 'refs/tags/v0^{}'
    ```
 
-   The last command must show the same commit for `v0.2.0^{}` and `v0^{}`
-   (for a lightweight `v0.2.0`, its own line). `v0` stays on the 0.x line;
+   The last command must show the same commit for `vX.Y.Z^{}` and `v0^{}`
+   (for a lightweight `vX.Y.Z`, its own line). `v0` stays on the 0.x line;
    a `v1` tag starts with a 1.0 release.
 
    The repository's tag ruleset on `v*` restricts creating and updating
