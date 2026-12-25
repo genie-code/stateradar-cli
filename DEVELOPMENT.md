@@ -581,9 +581,8 @@ commit that is on `origin/main`.
    violations` notice, as when `v0` was made (December 2026) and when `v0.3.0`
    was pushed and `v0` moved to its commit. No push of `v0` started a release
    run. A push without the bypass was not tried and is expected to be refused.
-   A repository admin can still edit or disable the ruleset. Where this file
-   says to delete a tag by hand, an organization admin does it through the
-   same bypass, as when a refused scratch tag was deleted (December 2026).
+   A repository admin can still edit or disable the ruleset. A refused scratch
+   tag was deleted through the same bypass (December 2026).
 
 ### What the workflow does
 
