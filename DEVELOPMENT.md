@@ -559,23 +559,29 @@ commit that is on `origin/main`.
    `genie-code/stateradar-cli@v0` uses it. Only after step 4 passed:
 
    ```bash
-   git fetch origin --tags
+   git fetch origin refs/tags/vX.Y.Z:refs/tags/vX.Y.Z
    git rev-parse 'vX.Y.Z^{commit}'
    git tag -f -a v0 -m "v0 -> vX.Y.Z" 'vX.Y.Z^{commit}'
    git push --force origin refs/tags/v0
    git ls-remote origin refs/tags/vX.Y.Z 'refs/tags/vX.Y.Z^{}' refs/tags/v0 'refs/tags/v0^{}'
    ```
 
+   The fetch names only the release tag, since `git fetch origin --tags` fails
+   on a clone that holds an older `v0` (`would clobber existing tag`).
+
    The last command must show the same commit for `vX.Y.Z^{}` and `v0^{}`
    (for a lightweight `vX.Y.Z`, its own line). `v0` stays on the 0.x line;
    a `v1` tag starts with a 1.0 release.
 
-   The repository's tag ruleset on `v*` restricts creating and updating
-   these tags, `vX.Y.Z` included. An organization admin's push goes through
-   the bypass with a `Bypassed rule violations` notice, as when `v0` was made
-   (December 2026) and when `v0.3.0` was pushed and `v0` moved to its commit.
-   No push of `v0` started a release run. A push without the bypass was not
-   tried and is expected to be refused.
+   The repository's tag ruleset on `v*` restricts creating, updating and
+   deleting these tags, `vX.Y.Z` included, and blocks force pushes to them.
+   An organization admin's push goes through the bypass with a `Bypassed rule
+   violations` notice, as when `v0` was made (December 2026) and when `v0.3.0`
+   was pushed and `v0` moved to its commit. No push of `v0` started a release
+   run. A push without the bypass was not tried and is expected to be refused.
+   Wherever this file says to delete a tag by hand, it takes an organization
+   admin, through the same bypass, as when a refused scratch tag was deleted
+   (December 2026).
 
 ### What the workflow does
 
@@ -619,8 +625,9 @@ were not compared.
 
 What the workflow does not do: it does not make a release immutable.
 Without the repository's immutable releases setting, anyone who may write
-to the repository can change the assets of a published release and move or
-delete its tag. With the setting on, a published release's assets and its
+to the repository can change the assets of a published release; moving or
+deleting its tag also takes the tag ruleset's bypass (step 5 of "Cutting a
+release"). With the setting on, a published release's assets and its
 tag are locked while the release exists; deleting the release lets the tag
 be deleted, but its name cannot be used again. A replaced asset does not
 match the attestation of
@@ -630,7 +637,7 @@ stops the change itself.
 
 Set by hand in the repository: immutable releases, and a tag ruleset on `v*`.
 
-### Before the first release
+### Attestations need a public repository
 
 Artifact attestations need the repository to be public: on the GitHub Free,
 Pro and Team plans they are available for public repositories only, and a
