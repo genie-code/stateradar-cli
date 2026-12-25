@@ -533,7 +533,7 @@ commit that is on `origin/main`.
    `go install ...@v<version>` and the `stateradar v<version>` it reports)
    name it too; no check covers those, so update them by hand.
 
-   `make actionlint` fails until the listed files above match the default
+   `make actionlint` fails until the references it checks match the default
    (`scripts/check-action-metadata.sh` for the GitHub examples,
    `scripts/check-version-references.sh` for the rest). The release workflow
    refuses a tag whose version differs from that default, and nothing is
