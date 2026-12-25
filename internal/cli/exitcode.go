@@ -15,7 +15,7 @@ const (
 	ExitError = 1
 	// ExitDrift: --fail-on-drift and the scan found drift.
 	ExitDrift = 2
-	// ExitIncomplete: the scan ended failed or cancelled, or partial with
+	// ExitIncomplete: the scan ended failed or canceled, or partial with
 	// --fail-on-drift and no drift found.
 	ExitIncomplete = 3
 )
@@ -28,7 +28,7 @@ const (
 	outcomeDrift      = "drift_found"
 	outcomeIncomplete = "incomplete"
 	outcomeFailed     = "failed"
-	outcomeCancelled  = "cancelled"
+	outcomeCanceled   = "canceled"
 	outcomeError      = "error"
 )
 
@@ -48,8 +48,8 @@ func verdict(scan api.Scan, failOnDrift bool) (int, string) {
 			return ExitIncomplete, outcomeIncomplete
 		}
 		return ExitOK, outcomePartial
-	case api.StatusCancelled:
-		return ExitIncomplete, outcomeCancelled
+	case api.StatusCanceled:
+		return ExitIncomplete, outcomeCanceled
 	default:
 		return ExitIncomplete, outcomeFailed
 	}

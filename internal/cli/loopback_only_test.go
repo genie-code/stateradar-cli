@@ -46,7 +46,7 @@ func dialLoopback(ctx context.Context, network, address string) (net.Conn, error
 
 func TestRequestsStayOnLoopback(t *testing.T) {
 	t.Run("other hosts are refused", func(t *testing.T) {
-		// Already cancelled, so that nothing is sent even where the transport
+		// Already canceled, so that nothing is sent even where the transport
 		// does not refuse the host.
 		ctx, cancel := context.WithCancel(t.Context())
 		cancel()

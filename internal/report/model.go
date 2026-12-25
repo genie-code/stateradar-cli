@@ -13,7 +13,7 @@ type Report struct {
 	// Waited says whether the run waited for the scan to end (--wait).
 	Waited bool `json:"waited"`
 	// Findings is nil when no findings were read: without --wait, for a scan
-	// that ended failed or cancelled, and when reading them failed
+	// that ended failed or canceled, and when reading them failed
 	// (FindingsError says why).
 	Findings *Findings `json:"findings"`
 	// FindingsError says why the findings could not be read, when they could

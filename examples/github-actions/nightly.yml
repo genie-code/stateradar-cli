@@ -4,7 +4,7 @@
 # outputs to a later step through env:, never pasted into its script. It
 # uses the state-file input, which puts the state on the runner's disk for
 # the length of the job; the post-apply example pipes it instead. A failed
-# or cancelled scan (exit code 3) or an error (exit code 1) still fails the
+# or canceled scan (exit code 3) or an error (exit code 1) still fails the
 # job. docs/github-action.md explains the inputs, the outputs and the limits.
 #
 # Repository settings it reads: the secret STATERADAR_API_TOKEN (the
@@ -49,7 +49,7 @@ jobs:
 
       - name: Scan the state
         id: scan
-        uses: genie-code/stateradar-cli@v0.2.0
+        uses: genie-code/stateradar-cli@v0.3.0
         with:
           project-id: ${{ vars.STATERADAR_PROJECT_ID }}
           api-token: ${{ secrets.STATERADAR_API_TOKEN }}

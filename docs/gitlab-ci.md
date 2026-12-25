@@ -104,7 +104,7 @@ any job there can name the environment.
 - `drift-check-nightly` runs from a pipeline schedule with
   `allow_failure: exit_codes: [2]`: drift marks the job as failed but
   allowed to fail, so the pipeline passes and shows the warning. A failed or
-  cancelled scan (exit code 3) or an error (exit code 1) still fails the
+  canceled scan (exit code 3) or an error (exit code 1) still fails the
   pipeline.
 
 Both use `rules:`, need the CLI job's artifact, and are `interruptible`.

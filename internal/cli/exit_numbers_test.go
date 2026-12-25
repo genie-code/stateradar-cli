@@ -25,7 +25,7 @@ func TestExitNumbersAreTheDocumentedOnes(t *testing.T) {
 		{"a usage error", []string{"scan", "--fail-on-drift"}, reply{}, 0, 1},
 		{"drift under the gate", []string{"scan", "--wait", "--fail-on-drift"}, ok(endedScan(1, "completed", 2, nil)), 2, 2},
 		{"failed", []string{"scan", "--wait"}, ok(endedScan(1, "failed", 0, map[string]any{"status_reason": "internal_error"})), 0, 3},
-		{"cancelled", []string{"scan", "--wait"}, ok(endedScan(1, "cancelled", 0, map[string]any{"status_reason": "superseded"})), 0, 3},
+		{"canceled", []string{"scan", "--wait"}, ok(endedScan(1, "canceled", 0, map[string]any{"status_reason": "superseded"})), 0, 3},
 		{"partial under the gate", []string{"scan", "--wait", "--fail-on-drift"}, ok(endedScan(1, "partial", 0, nil)), 0, 3},
 	}
 	for _, tt := range tests {

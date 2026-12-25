@@ -51,7 +51,7 @@ check_file() {
   found="$(grep -oE -- "${REFERENCE}" "${file}" || true)"
   while IFS= read -r reference; do
     [[ -n "${reference}" ]] || continue
-    # A reference at the end of a sentence carries its full stop.
+    # A reference at the end of a sentence carries its period.
     reference="${reference%.}"
     if [[ "${reference}" =~ ${MAJOR} ]]; then
       continue

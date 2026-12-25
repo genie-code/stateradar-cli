@@ -55,7 +55,7 @@ jobs:
 
     steps:
       - name: Install the StateRadar CLI
-        uses: genie-code/stateradar-cli@v0.2.0
+        uses: genie-code/stateradar-cli@v0.3.0
         with:
           install-only: 'true'
 

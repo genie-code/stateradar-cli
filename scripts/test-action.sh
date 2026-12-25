@@ -1151,7 +1151,7 @@ test_scan_refusals() {
   expect_not_run "scan with a binary outside RUNNER_TEMP"
 }
 
-# The characters summary.jq escapes (e) and their neighbours, which it keeps
+# The characters summary.jq escapes (e) and their neighbors, which it keeps
 # (l): both edges of each range of unsafe, one character inside where the
 # range has one, and the character just outside each end. escapes.json holds
 # each as "a<character>b", the expected and actual value of a change named
@@ -1239,7 +1239,7 @@ test_version_references() {
 
   file="$(meta_case doc-ok "${doc}" "genie-code/stateradar-cli@v${v}" \
     "genie-code/stateradar-cli@v${v}. Also genie-code/stateradar-cli@v0, genie-code/stateradar-cli@vX.Y.Z and genie-code/stateradar-cli@v${v}.")"
-  expect_ok "a doc with a major tag, a placeholder and a full stop" "${WORK_DIR}" "${check}" "${action}" "${file}"
+  expect_ok "a doc with a major tag, a placeholder and a period" "${WORK_DIR}" "${check}" "${action}" "${file}"
   file="$(meta_case doc-old "${doc}" "genie-code/stateradar-cli@v${v}" "genie-code/stateradar-cli@v0.1.9")"
   expect_refused "a doc naming another release" "genie-code/stateradar-cli@v0.1.9, not @v${v}" "${WORK_DIR}" "${check}" "${action}" "${file}"
   file="$(meta_case doc-rc "${doc}" "genie-code/stateradar-cli@v${v}" "genie-code/stateradar-cli@v${v}-rc.1")"
