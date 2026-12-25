@@ -24,7 +24,7 @@ import (
 const maxInterruptedRetries = 2
 
 func runScan(ctx context.Context, env Environment, args []string, errs *printer) int {
-	// Defence in depth, from the first line written: whatever looks like a
+	// Defense in depth, from the first line written: whatever looks like a
 	// token on the command line or in the environment. No message repeats an
 	// argument or a variable, so these only matter if that rule breaks.
 	errs.addTokenShaped(args...)
@@ -191,7 +191,7 @@ func (s *scanRun) explain(scan api.Scan, outcome string) {
 		s.errs.say("warning: scan %d ended partial: some resource types were not fully checked, so it is not a complete check", scan.ID)
 	case outcome == outcomeIncomplete:
 		s.errs.say("stateradar scan: scan %d ended partial: some resource types were not fully checked, so --fail-on-drift cannot certify that there is no drift", scan.ID)
-	case scan.Status == api.StatusFailed || scan.Status == api.StatusCancelled:
+	case scan.Status == api.StatusFailed || scan.Status == api.StatusCanceled:
 		message := fmt.Sprintf("stateradar scan: scan %d ended %s", scan.ID, scan.Status)
 		if scan.StatusReason != "" {
 			message += ": " + report.ReasonText(scan.StatusReason)

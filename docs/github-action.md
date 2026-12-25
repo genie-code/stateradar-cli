@@ -19,7 +19,7 @@ then pipes the state into it, so neither the Action nor the CLI writes the
 state to the runner's disk:
 
 ```yaml
-- uses: genie-code/stateradar-cli@v0.2.0
+- uses: genie-code/stateradar-cli@v0.3.0
   with:
     install-only: 'true'
 
@@ -43,7 +43,7 @@ exchange you get the outputs and the step summary below.
 
 ```yaml
 - id: scan
-  uses: genie-code/stateradar-cli@v0.2.0
+  uses: genie-code/stateradar-cli@v0.3.0
   with:
     project-id: ${{ vars.STATERADAR_PROJECT_ID }}
     api-token: ${{ secrets.STATERADAR_API_TOKEN }}
@@ -67,7 +67,7 @@ output of each `terraform` command into step outputs, which for
 
 | Input | Default | Meaning |
 |-------|---------|---------|
-| `version` | the CLI release this Action tag ships with (`0.2.0` for `v0.2.0`) | The CLI release to install, without the `v`: `X.Y.Z` or `X.Y.Z-alpha.N`, `-beta.N`, `-rc.N`. |
+| `version` | the CLI release this Action tag ships with (`0.3.0` for `v0.3.0`) | The CLI release to install, without the `v`: `X.Y.Z` or `X.Y.Z-alpha.N`, `-beta.N`, `-rc.N`. |
 | `install-only` | `'false'` | `'true'`: install, check, add to `PATH`, no scan. `'false'`: run the scan. |
 | `project-id` | | The project to scan, digits. Required for a scan, refused with `install-only: 'true'`. |
 | `api-token` | | The project's machine API token. Pass it from a secret. Required for a scan, refused with `install-only: 'true'`. |
@@ -118,15 +118,15 @@ from the server or from the state becomes an output.
 |--------|-------|
 | `cli-version` | The installed version (the checked `version` input). |
 | `exit-code` | The exit code of `stateradar scan`: 0 to 3 when the CLI finished (see the README's exit codes); another value, such as 126, 127 or 128 plus a signal number, means it did not. |
-| `outcome` | One of `accepted`, `completed`, `partial`, `drift_found`, `incomplete`, `failed`, `cancelled`, `error`, or `unknown` for any other value. |
-| `scan-status` | One of `queued`, `running`, `completed`, `partial`, `failed`, `cancelled`, or `unknown`. |
+| `outcome` | One of `accepted`, `completed`, `partial`, `drift_found`, `incomplete`, `failed`, `canceled`, `error`, or `unknown` for any other value. |
+| `scan-status` | One of `queued`, `running`, `completed`, `partial`, `failed`, `canceled`, or `unknown`. |
 | `scan-id` | Digits, at most 15; a longer id leaves it empty. |
 | `drifted-count`, `total-resources`, `findings-total` | Digits, at most 12 each. |
 | `report-file` | Path of the JSON report (`--format json`), in a directory the Action made under `RUNNER_TEMP` with mode 700. The runner empties `RUNNER_TEMP` at the end of the job. |
 
 `drift_found` is reported only with `fail-on-drift: 'true'`. With
 `'false'`, a scan that found drift has another outcome: `completed`,
-`partial`, `failed`, `cancelled`, or `error` when the drift records could
+`partial`, `failed`, `canceled`, or `error` when the drift records could
 not be read. So read `drifted-count` together with `outcome`:
 
 - a `drifted-count` above 0 means drift was found, whatever the outcome;
@@ -168,7 +168,7 @@ describes the pattern.
 ## Exit codes in a workflow
 
 The scan step exits with the CLI's exit code, so 1 (an error), 2 (drift,
-with `fail-on-drift: 'true'`) and 3 (the scan failed or was cancelled, or
+with `fail-on-drift: 'true'`) and 3 (the scan failed or was canceled, or
 ended partial under the gate) fail the step. The outputs and the summary
 are written before it exits, and a later step with `if: always()` can read
 the outputs. To report drift without failing the job, set
@@ -324,7 +324,7 @@ as above. A binary from `go install` is not attested.
 
 ## Pinning a version
 
-Pin a full release tag, such as `genie-code/stateradar-cli@v0.2.0`. The tag
+Pin a full release tag, such as `genie-code/stateradar-cli@v0.3.0`. The tag
 fixes both the Action's scripts and, through the `version` default, the CLI
 it installs.
 

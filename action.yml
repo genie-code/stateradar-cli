@@ -12,7 +12,7 @@ description: Install the verified StateRadar CLI and scan a Terraform or OpenTof
 inputs:
   version:
     description: The CLI release to install, without the v (for example 0.2.0). Defaults to the release this Action was tagged with.
-    default: '0.2.0'
+    default: '0.3.0'
   install-only:
     description: "'true' installs and verifies the CLI, adds it to PATH for the later steps of the job and runs no scan; 'false' runs the scan."
     default: 'false'

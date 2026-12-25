@@ -131,7 +131,7 @@ func TestScan_ExitCodes(t *testing.T) {
 		{"failed", "failed", "credentials_rejected", 0, false, ExitIncomplete, outcomeFailed},
 		{"failed, gate", "failed", "detection_failed", 0, true, ExitIncomplete, outcomeFailed},
 		{"failed storing drift, gate", "failed", "storage_failed", 4, true, ExitDrift, outcomeDrift},
-		{"cancelled", "cancelled", "superseded", 0, false, ExitIncomplete, outcomeCancelled},
+		{"canceled", "canceled", "superseded", 0, false, ExitIncomplete, outcomeCanceled},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -240,7 +240,7 @@ func TestScan_OtherReasonsAreNotRetried(t *testing.T) {
 		t.Run(reason, func(t *testing.T) {
 			status := "failed"
 			if reason == "access_revoked" || reason == "project_deleted" || reason == "superseded" {
-				status = "cancelled"
+				status = "canceled"
 			}
 			api := newFakeAPI(t)
 			api.upload = []reply{accepted(1), accepted(2)}

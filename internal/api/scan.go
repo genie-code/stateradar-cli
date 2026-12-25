@@ -14,7 +14,7 @@ type Scan struct {
 	ID        uint64
 	ProjectID uint64
 	Status    string
-	// StatusReason is the fixed code of a failed or cancelled scan, "" when
+	// StatusReason is the fixed code of a failed or canceled scan, "" when
 	// the record has none.
 	StatusReason string
 	// Warnings are the codes of what may be wrong with the uploaded state,

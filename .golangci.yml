@@ -9,7 +9,10 @@ linters:
     - ineffassign
     - unused
     - gocyclo
+    - misspell
   settings:
+    misspell:
+      locale: US
     gocyclo:
       min-complexity: 15
     errcheck:

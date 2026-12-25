@@ -51,6 +51,6 @@ Exit codes:
      tripped
   1  a usage, configuration, network or API error, the token refused included
   2  --fail-on-drift and the scan found drift, whatever its status
-  3  the scan ended failed or cancelled, or partial with --fail-on-drift and
+  3  the scan ended failed or canceled, or partial with --fail-on-drift and
      no drift found (an incomplete check cannot certify "no drift")
 `

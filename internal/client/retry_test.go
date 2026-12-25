@@ -749,7 +749,7 @@ func TestSend_PlainHTTPServerOnAnHTTPSURLIsNotTriedAgain(t *testing.T) {
 }
 
 func TestSend_NoTryAfterTheRunEnded(t *testing.T) {
-	t.Run("cancelled while waiting", func(t *testing.T) {
+	t.Run("canceled while waiting", func(t *testing.T) {
 		ctx, cancel := context.WithCancel(context.Background())
 		defer cancel()
 		c, s, clock := scripted(t, Options{}, answer502, okScan)
@@ -886,7 +886,7 @@ func TestTransportNote(t *testing.T) {
 		{"http answered to an https request", wrap(http.ErrSchemeMismatch), ""},
 		{"an unknown error", wrap(errors.New("some other failure")), ""},
 		{"a malformed answer", wrap(errors.New("malformed HTTP response")), ""},
-		{"a cancelled request", wrap(context.Canceled), ""},
+		{"a canceled request", wrap(context.Canceled), ""},
 		{"a refused redirect", wrap(ErrRedirect), ""},
 		{"an answer too large", ErrTooLarge, ""},
 		{"nothing", nil, ""},
@@ -925,7 +925,7 @@ func TestTransportNote(t *testing.T) {
 func TestTransient(t *testing.T) {
 	get := request{method: http.MethodGet}
 	post := request{method: http.MethodPost}
-	cancelled, cancel := context.WithCancel(context.Background())
+	canceled, cancel := context.WithCancel(context.Background())
 	cancel()
 	live := context.Background()
 	answered := func(status int) *answer { return &answer{status: status} }
@@ -956,9 +956,9 @@ func TestTransient(t *testing.T) {
 		{"POST EOF", live, post, nil, io.ErrUnexpectedEOF, false},
 		{"POST reset", live, post, nil, syscall.ECONNRESET, false},
 		{"POST request timeout", live, post, nil, &requestTimeoutError{after: time.Second}, false},
-		{"cancelled GET 502", cancelled, get, answered(502), nil, false},
-		{"cancelled GET EOF", cancelled, get, nil, io.ErrUnexpectedEOF, false},
-		{"cancelled GET timeout", cancelled, get, nil, &requestTimeoutError{after: time.Second}, false},
+		{"canceled GET 502", canceled, get, answered(502), nil, false},
+		{"canceled GET EOF", canceled, get, nil, io.ErrUnexpectedEOF, false},
+		{"canceled GET timeout", canceled, get, nil, &requestTimeoutError{after: time.Second}, false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

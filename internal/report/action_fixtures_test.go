@@ -50,7 +50,7 @@ var actionProbes = []string{
 }
 
 // actionEscapeProbes are the characters at the edges of, and inside, each
-// range action/summary.jq escapes, and the neighbours of each range, which
+// range action/summary.jq escapes, and the neighbors of each range, which
 // it keeps (scripts/test-action.sh holds which is which).
 var actionEscapeProbes = []rune{
 	0x00, 0x0b, 0x1f, 0x20, 0x7e, 0x7f, 0x80, 0x85, 0x9b, 0x9f, 0xa0,

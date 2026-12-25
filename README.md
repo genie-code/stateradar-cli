@@ -187,7 +187,7 @@ the outcome nor the exit code, `--fail-on-drift` included.
 | 0 | Without `--wait`: the upload was accepted. With `--wait`: the scan ended `completed`, or `partial` without `--fail-on-drift`, and no gate tripped. A `partial` scan prints a warning. |
 | 1 | A usage, configuration, network or API error, a rejected token, a malformed answer, the `--timeout` running out, or an interrupt (SIGINT or SIGTERM). |
 | 2 | `--fail-on-drift` and the scan counted drift, whatever its status. |
-| 3 | The scan ended `failed` or `cancelled`, or ended `partial` under `--fail-on-drift` with no drift found, since part of the state was not compared; standard error says which. |
+| 3 | The scan ended `failed` or `canceled`, or ended `partial` under `--fail-on-drift` with no drift found, since part of the state was not compared; standard error says which. |
 
 `--timeout` and SIGINT or SIGTERM end the run at any point, reading the
 state or the token file included. When that happens after the upload, the
@@ -278,7 +278,7 @@ of that project.
 - `User-Agent: stateradar-cli/<version>`.
 
 It keeps nothing: no configuration file, no cache, no log. `HTTPS_PROXY`
-and `NO_PROXY` are honoured for the https connection. `HTTP_PROXY` never
+and `NO_PROXY` are honored for the https connection. `HTTP_PROXY` never
 applies: plain http goes only to loopback addresses, which Go never sends
 through a proxy. TLS certificates are always verified.
 
@@ -330,7 +330,7 @@ that guard, and neither was tried on a runner:
     annotation. For example, on a Windows runner the path can be a network
     path, so the runner can contact a host the server named, may send it the
     runner account's authentication, may read files from it, and can be held
-    until the job's `timeout-minutes` cancels the job as cancelled (the
+    until the job's `timeout-minutes` cancels the job as canceled (the
     CLI's `--timeout` does not bound this, because it runs after the CLI has
     exited). That list comes from the runner's source, is not complete, and
     none of it was tried on a runner.
@@ -418,11 +418,15 @@ A state encrypted by OpenTofu is refused by the API; pipe
   are `vX.Y.Z`; a pre-release is `vX.Y.Z-alpha.N`, `-beta.N` or `-rc.N` and
   is published as a GitHub pre-release.
 - It stays at `0.x` until the StateRadar API contract it uses settles. While
-  the major version is 0, a release may change behaviour incompatibly, as
+  the major version is 0, a release may change behavior incompatibly, as
   semantic versioning allows.
 - The CLI and the StateRadar API are versioned independently. The API
   evolves under `/api/v1`, and the CLI sends
   `User-Agent: stateradar-cli/<version>`.
+- The scan status `cancelled` was renamed to `canceled` after `v0.2.0`, and the
+  CLI refuses a status it does not know. Releases up to and including `v0.2.0`
+  therefore cannot read a canceled scan from an API with the new name, and a
+  later CLI cannot read one from an older API.
 - The API does not check the CLI's version. No such check is built until the
   first incompatible change to these routes needs one; that change decides
   between a new `/api/v2` and a version signal in an API answer.
@@ -432,10 +436,10 @@ A state encrypted by OpenTofu is refused by the API; pipe
 Building from source, the checks CI runs, the API contract the CLI reads,
 and how a release is cut: [DEVELOPMENT.md](DEVELOPMENT.md).
 
-## Licence
+## License
 
 Copyright 2026 Genie Code. Apache License 2.0, see [LICENSE](LICENSE). The
-licence covers this code. Its section 6 says that it "does not grant
+license covers this code. Its section 6 says that it "does not grant
 permission to use the trade names, trademarks, service marks, or product
 names of the Licensor, except as required for reasonable and customary use in
 describing the origin of the Work and reproducing the content of the NOTICE

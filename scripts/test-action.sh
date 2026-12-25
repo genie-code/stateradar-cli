@@ -1151,7 +1151,7 @@ test_scan_refusals() {
   expect_not_run "scan with a binary outside RUNNER_TEMP"
 }
 
-# The characters summary.jq escapes (e) and their neighbours, which it keeps
+# The characters summary.jq escapes (e) and their neighbors, which it keeps
 # (l): both edges of each range of unsafe, one character inside where the
 # range has one, and the character just outside each end. escapes.json holds
 # each as "a<character>b", the expected and actual value of a change named

@@ -14,7 +14,7 @@ import (
 )
 
 // Run runs the command env.Args names and returns the process exit code.
-// ctx is cancelled by SIGINT and SIGTERM.
+// ctx is canceled by SIGINT and SIGTERM.
 func Run(ctx context.Context, env Environment) int {
 	errs := &printer{w: env.Stderr}
 	if len(env.Args) == 0 {

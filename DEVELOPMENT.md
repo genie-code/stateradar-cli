@@ -551,7 +551,8 @@ commit that is on `origin/main`.
    the one that pushed the tag, and check that `stateradar version` prints
    the tag. The workflow writes fixed release notes. Edit the notes of the
    first release after `v0.2.0` to say that an empty `--api-url`, or a
-   `STATERADAR_API_URL` that is set but empty, now stops the scan.
+   `STATERADAR_API_URL` that is set but empty, now stops the scan, and that the
+   scan status `cancelled` is now `canceled` (README, "Versions").
 5. For a release (not a pre-release), move the moving tag `v0` to it, so
    `genie-code/stateradar-cli@v0` uses it. Only after step 4 passed:
 

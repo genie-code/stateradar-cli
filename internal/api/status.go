@@ -12,7 +12,7 @@ const (
 	StatusCompleted = "completed"
 	StatusPartial   = "partial"
 	StatusFailed    = "failed"
-	StatusCancelled = "cancelled"
+	StatusCanceled  = "canceled"
 )
 
 // ReasonInterrupted is the status_reason of a scan whose instance stopped
@@ -23,7 +23,7 @@ const ReasonInterrupted = "interrupted"
 // unknown one is refused rather than guessed at.
 func knownStatus(status string) bool {
 	switch status {
-	case StatusQueued, StatusRunning, StatusCompleted, StatusPartial, StatusFailed, StatusCancelled:
+	case StatusQueued, StatusRunning, StatusCompleted, StatusPartial, StatusFailed, StatusCanceled:
 		return true
 	default:
 		return false
@@ -33,7 +33,7 @@ func knownStatus(status string) bool {
 // Terminal reports whether status is one a scan ends in.
 func Terminal(status string) bool {
 	switch status {
-	case StatusCompleted, StatusPartial, StatusFailed, StatusCancelled:
+	case StatusCompleted, StatusPartial, StatusFailed, StatusCanceled:
 		return true
 	default:
 		return false

@@ -27,8 +27,8 @@ export LC_ALL=C
 # The CLI's statuses (internal/api/status.go) and outcomes
 # (internal/cli/exitcode.go); internal/cli/action_allowlist_test.go fails
 # when they and these lists differ.
-STATUSES=(queued running completed partial failed cancelled)
-OUTCOMES=(accepted completed partial drift_found incomplete failed cancelled error)
+STATUSES=(queued running completed partial failed canceled)
+OUTCOMES=(accepted completed partial drift_found incomplete failed canceled error)
 readonly MAX_REPORT_BYTES=134217728
 
 # One value a line, each as JSON, so a string cannot span two lines.

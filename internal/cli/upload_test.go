@@ -154,7 +154,7 @@ func TestUpload_ConflictIsUploadedAgainTwiceAtMost(t *testing.T) {
 	})
 }
 
-func TestUpload_RetryAfterIsHonouredAndCapped(t *testing.T) {
+func TestUpload_RetryAfterIsHonoredAndCapped(t *testing.T) {
 	tests := []struct {
 		name       string
 		status     int
