@@ -553,10 +553,8 @@ commit that is on `origin/main`.
 4. When it ended, verify the published files as
    [README.md](README.md#release-archive) describes, on a machine other than
    the one that pushed the tag, and check that `stateradar version` prints
-   the tag. The workflow writes fixed release notes. Edit the notes of the
-   first release after `v0.2.0` to say that an empty `--api-url`, or a
-   `STATERADAR_API_URL` that is set but empty, now stops the scan, and that the
-   scan status `cancelled` is now `canceled` (README, "Versions").
+   the tag. The workflow writes fixed release notes; add any change in
+   behavior since the previous release to them by hand.
 5. For a release (not a pre-release), move the moving tag `v0` to it, so
    `genie-code/stateradar-cli@v0` uses it. Only after step 4 passed:
 
@@ -573,12 +571,11 @@ commit that is on `origin/main`.
    a `v1` tag starts with a 1.0 release.
 
    The repository's tag ruleset on `v*` restricts creating and updating
-   `v0`. When `v0` was first made (December 2026), an organization admin
-   created it and then force-pushed a new tag object on the same commit:
-   the admin bypass let both through with a `Bypassed rule violations`
-   notice, and no release run started. Moving it to another commit was not
-   tried, and neither was a push without the bypass, which is expected to be
-   refused.
+   these tags, `vX.Y.Z` included. An organization admin's push goes through
+   the bypass with a `Bypassed rule violations` notice, as when `v0` was made
+   (December 2026) and when `v0.3.0` was pushed and `v0` moved to its commit.
+   No push of `v0` started a release run. A push without the bypass was not
+   tried and is expected to be refused.
 
 ### What the workflow does
 
@@ -603,10 +600,9 @@ commit that is on `origin/main`.
   runs no build tool. It checks the files again, under the version of the
   same tag it publishes, attests all seven with `actions/attest` (what
   `actions/attest-build-provenance` v4 wraps; the permission
-  `artifact-metadata: write`, which the action documents, is for the
-  storage records it creates only with `push-to-registry`, which this
-  workflow does not use, so it is not granted: untried until the first
-  release runs), confirms through the GitHub API that the
+  `artifact-metadata: write`, which the action documents, is for the storage
+  records it creates only with `push-to-registry`, which this workflow does
+  not use, so it is not granted), confirms through the GitHub API that the
   tag still names the built commit and that the tag has no release yet,
   creates the release as a draft with the files attached, compares the
   digests GitHub stored with the files (which catches a bad or partial
