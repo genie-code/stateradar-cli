@@ -13,6 +13,23 @@ linters:
   settings:
     misspell:
       locale: US
+      extra-words:
+        - typo: enrolment
+          correction: enrollment
+        - typo: enrolments
+          correction: enrollments
+        - typo: towards
+          correction: toward
+        - typo: afterwards
+          correction: afterward
+        - typo: cancellable
+          correction: cancelable
+        - typo: acknowledgement
+          correction: acknowledgment
+        - typo: acknowledgements
+          correction: acknowledgments
+        - typo: judgement
+          correction: judgment
     gocyclo:
       min-complexity: 15
     errcheck:
