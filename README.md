@@ -426,7 +426,8 @@ A state encrypted by OpenTofu is refused by the API; pipe
 - The scan status `cancelled` was renamed to `canceled` after `v0.2.0`, and the
   CLI refuses a status it does not know. Releases up to and including `v0.2.0`
   therefore cannot read a canceled scan from an API with the new name, and a
-  later CLI cannot read one from an older API.
+  later CLI cannot read one from an older API. The Action's `outcome` and
+  `scan-status` outputs report the new name too.
 - The API does not check the CLI's version. No such check is built until the
   first incompatible change to these routes needs one; that change decides
   between a new `/api/v2` and a version signal in an API answer.
