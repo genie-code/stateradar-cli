@@ -330,9 +330,9 @@ that guard, and neither was tried on a runner:
     annotation. For example, on a Windows runner the path can be a network
     path, so the runner can contact a host the server named, may send it the
     runner account's authentication, may read files from it, and can be held
-    until the job's `timeout-minutes` cancels the job as canceled (the
-    CLI's `--timeout` does not bound this, because it runs after the CLI has
-    exited). That list comes from the runner's source, is not complete, and
+    until the job's `timeout-minutes` cancels the job, which GitHub reports as
+    `cancelled` (the CLI's `--timeout` does not bound this, because it runs
+    after the CLI has exited). That list comes from the runner's source, is not complete, and
     none of it was tried on a runner.
   - An annotation itself does not change the step's result and is not code
     execution. The runner counts only a limited number of annotations, but
@@ -428,8 +428,9 @@ A state encrypted by OpenTofu is refused by the API; pipe
   therefore cannot read a canceled scan from an API with the new name, and a
   later CLI cannot read one from an older API. The Action's `outcome` and
   `scan-status` outputs report the new name too.
-- The API does not check the CLI's version. No such check is built. The rename
-  above did not need one, because no StateRadar service had users yet.
+- The API does not check the CLI's version. No such check is built. The first
+  incompatible change to these routes made once the service has users decides
+  between a new `/api/v2` and a version signal in an API answer.
 
 ## Development
 
