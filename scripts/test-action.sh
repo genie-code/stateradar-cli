@@ -1392,6 +1392,7 @@ test_wiring() {
     "./scripts/check-workflow-expressions.sh .github/workflows/ci.yml .github/workflows/release.yml action.yml examples/github-actions/*.yml"$'\n' \
     "./scripts/check-action-metadata.sh action.yml ${image} examples/github-actions/*.yml"$'\n' \
     "./scripts/check-version-references.sh action.yml README.md docs/*.md examples/gitlab-ci/stateradar.gitlab-ci.yml"$'\n' \
+    "./scripts/check-spelling.sh"$'\n' \
     "-color examples/github-actions/*.yml" \
     "--rcfile=.shellcheckrc scripts/*.sh action/*.sh" \
     "--mount type=bind,source=./action,target=/mnt/action,readonly" \

@@ -18,10 +18,10 @@
 # going unchecked. It reads only ci.yml: the release workflow is checked by
 # make actionlint and make release-check (DEVELOPMENT.md).
 #
-# Requires: bash 4.4+, git, go, make, docker (daemon running), awk, sed,
-# sort, cut, paste, mktemp, jq (make actionlint and release-check), and for
-# make release-check bwrap (Linux only), GNU tar, zip, unzip, sha256sum, od
-# and tr (the latter two for the Action's tests).
+# Requires: bash 4.4+, git, go, make, docker (daemon running), awk, GNU sed,
+# GNU tar, sort, comm, cut, paste, mktemp, xargs, jq (make actionlint and
+# release-check), and for make release-check bwrap (Linux only), zip, unzip,
+# sha256sum, od and tr (the latter two for the Action's tests).
 set -euo pipefail
 
 # Checked first, in syntax bash 3.2 (the macOS default) still parses, so an
@@ -66,7 +66,7 @@ cleanup() {
 
 check_prerequisites() {
   local tool
-  for tool in git go make docker awk sed sort cut paste mktemp jq bwrap tar zip unzip sha256sum od tr; do
+  for tool in git go make docker awk sed sort comm cut paste mktemp xargs jq bwrap tar zip unzip sha256sum od tr; do
     command -v "${tool}" >/dev/null || die "${tool} is required"
   done
   docker info --format '{{.ServerVersion}}' >/dev/null || die "the docker daemon is not reachable"

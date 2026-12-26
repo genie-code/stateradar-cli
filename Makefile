@@ -1,4 +1,4 @@
-.PHONY: build test refuse-unisolated run-isolated test-isolated isolation-check lint vuln fmt-check actionlint shellcheck release-check action-check release-dist ci-local clean
+.PHONY: build test refuse-unisolated run-isolated test-isolated isolation-check lint spelling vuln fmt-check actionlint shellcheck release-check action-check release-dist ci-local clean
 
 # Every tool image is named once, by version tag, in tools/Dockerfile, which
 # Dependabot reads (it does not read a Makefile). tool_image takes the stage
@@ -54,6 +54,15 @@ test-isolated:
 isolation-check:
 	./scripts/check-isolation.sh $(YQ_IMAGE)
 
+# American English in the tracked files (DEVELOPMENT.md, "Spelling"). make
+# lint runs it first, and so does CI's Lint job.
+MISSPELL_VERSION := v0.8.0
+MISSPELL_IMAGE := $(call tool_image,golang)
+export MISSPELL_VERSION MISSPELL_IMAGE
+
+spelling:
+	./scripts/check-spelling.sh
+
 # The pinned release image, which CI runs too, so a local run lints with the
 # same golangci-lint and the same Go. It gets no network, no capabilities and
 # the caller's uid, and sees only the Go sources and its config, read-only,
@@ -66,7 +75,7 @@ isolation-check:
 GOLANGCI_LINT_IMAGE := $(call tool_image,golangci-lint)
 LINT_SOURCES := go.mod .golangci.yml cmd internal
 
-lint:
+lint: spelling
 	@for path in $(LINT_SOURCES); do \
 		if [ -L "$${path}" ] || [ ! -e "$${path}" ]; then \
 			echo "make lint: $${path} must exist and not be a symlink" >&2; \

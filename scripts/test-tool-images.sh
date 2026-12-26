@@ -8,7 +8,7 @@
 # FROM repository:tag AS stage with a tag that starts with a digit or a v and
 # a digit. Each case writes a
 # Dockerfile of its own into a scratch copy of the Makefile and runs make on
-# it: an accepting case must resolve all five image variables to the values
+# it: an accepting case must resolve all six image variables to the values
 # the case holds, a refusing case must make make stop with the message that
 # names the stage, so a refusal for another reason does not pass. A last case
 # resolves the repository's own tools/Dockerfile.
@@ -35,13 +35,14 @@ export LC_ALL=C
 
 # The stages in the order the Makefile reads them, with the line each gets
 # in a case that does not change it.
-readonly STAGES=(golangci-lint actionlint yq shellcheck goreleaser)
+readonly STAGES=(golangci-lint actionlint yq shellcheck goreleaser golang)
 readonly -A BASE_LINES=(
   ["golangci-lint"]="FROM golangci/golangci-lint:v1.0.0 AS golangci-lint"
   ["actionlint"]="FROM rhysd/actionlint:2.0.0 AS actionlint"
   ["yq"]="FROM mikefarah/yq:3.0.0 AS yq"
   ["shellcheck"]="FROM koalaman/shellcheck:v4.0.0 AS shellcheck"
   ["goreleaser"]="FROM goreleaser/goreleaser:v5.0.0 AS goreleaser"
+  ["golang"]="FROM golang:6.0 AS golang"
 )
 readonly SHA="0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
 
@@ -83,7 +84,7 @@ write_dockerfile() {
   fi
 }
 
-# probe runs make on the scratch copy and prints the five images on one
+# probe runs make on the scratch copy and prints the six images on one
 # line. Make's own flags are dropped as scripts/ci-local.sh does (this also
 # drops MAKELEVEL), so a run of make with -w or --trace does not change what
 # is printed.
@@ -110,7 +111,7 @@ accept() {
   local name="${1}" want_yq="${2}" want
   shift 2
   write_dockerfile yq "$@"
-  want="golangci/golangci-lint:v1.0.0 rhysd/actionlint:2.0.0 ${want_yq} koalaman/shellcheck:v4.0.0 goreleaser/goreleaser:v5.0.0"
+  want="golangci/golangci-lint:v1.0.0 rhysd/actionlint:2.0.0 ${want_yq} koalaman/shellcheck:v4.0.0 goreleaser/goreleaser:v5.0.0 golang:6.0"
   probe
   if [[ "${PROBE_RC}" -eq 0 && "${PROBE_OUT}" == "${want}" ]]; then pass; else fail "accepting case: ${name}"; fi
 }
@@ -163,7 +164,7 @@ main() {
   # $(info) prints the values without a shell, so a fixture that a weakened
   # rule lets through can never run as a command in this test.
   # shellcheck disable=SC2016 # reason: the $(...) are make variables for the probe, not shell
-  printf '%s\n' '$(info $(GOLANGCI_LINT_IMAGE) $(ACTIONLINT_IMAGE) $(YQ_IMAGE) $(SHELLCHECK_IMAGE) $(GORELEASER_IMAGE))' 'probe: ;' >"${WORK_DIR}/probe.mk"
+  printf '%s\n' '$(info $(GOLANGCI_LINT_IMAGE) $(ACTIONLINT_IMAGE) $(YQ_IMAGE) $(SHELLCHECK_IMAGE) $(GORELEASER_IMAGE) $(MISSPELL_IMAGE))' 'probe: ;' >"${WORK_DIR}/probe.mk"
 
   accept "one valid line" "mikefarah/yq:4.54.3" "FROM mikefarah/yq:4.54.3 AS yq"
   accept "a tag with a v" "mikefarah/yq:v4.54.3" "FROM mikefarah/yq:v4.54.3 AS yq"
@@ -248,16 +249,16 @@ main() {
   probe
   if [[ "${PROBE_RC}" -ne 0 && "${PROBE_OUT}" == *"has no valid FROM line for the stage "* ]]; then pass; else fail "refusing case: no tools/Dockerfile"; fi
 
-  # The repository's own file: five images, each a repository:tag.
+  # The repository's own file: six images, each a repository:tag.
   cp tools/Dockerfile "${WORK_DIR}/tools/Dockerfile"
   probe
   read -r -a lines <<<"${PROBE_OUT}"
-  if [[ "${PROBE_RC}" -eq 0 && "${#lines[@]}" -eq 5 ]]; then
+  if [[ "${PROBE_RC}" -eq 0 && "${#lines[@]}" -eq 6 ]]; then
     for value in "${lines[@]}"; do
       if [[ "${value}" =~ ^[a-z0-9][a-z0-9._/-]*:v?[0-9][A-Za-z0-9._-]*$ ]]; then pass; else fail "the repository's tools/Dockerfile holds '${value}'"; fi
     done
   else
-    fail "the repository's tools/Dockerfile does not resolve five images"
+    fail "the repository's tools/Dockerfile does not resolve six images"
   fi
 
   if ((FAILED > 0)); then

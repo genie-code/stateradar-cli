@@ -16,7 +16,8 @@ concurrency:
   cancel-in-progress: true
 
 # One job per check, so a failure names the check and the jobs run in
-# parallel. Each job calls the make target of its own name. The tool images
+# parallel; the spelling check has none of its own, make lint runs it. Each
+# job calls the make target of its own name. The tool images
 # and the govulncheck version those targets run are pinned in tools/Dockerfile
 # and the Makefile, and the Go of the test and vuln jobs by go-version, to its
 # minor version only, taking its newest patch (check-latest); host tools such
