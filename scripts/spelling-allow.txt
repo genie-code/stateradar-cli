@@ -1,0 +1,17 @@
+# Lines that keep a British spelling, read by scripts/check-spelling.sh. An
+# entry is path:line, the line exactly as the file holds it; make spelling
+# prints it under the finding. Say above each group why it keeps the spelling.
+
+# The British words golangci-lint's misspell is told to refuse.
+.golangci.yml:        - typo: enrolment
+.golangci.yml:        - typo: enrolments
+.golangci.yml:        - typo: towards
+.golangci.yml:        - typo: afterwards
+.golangci.yml:        - typo: cancellable
+.golangci.yml:        - typo: acknowledgement
+.golangci.yml:        - typo: acknowledgements
+.golangci.yml:        - typo: judgement
+
+# The name GitHub gives a job it cancels, and the scan status of releases up to v0.2.0.
+README.md:    `cancelled` (the CLI's `--timeout` does not bound this, because it runs
+README.md:- The scan status `cancelled` was renamed to `canceled` after `v0.2.0`, and the

@@ -37,7 +37,8 @@ make test           # go test -race -count=1 ./...
 make test-isolated  # the same in a container with no network and no home directory
 make run-isolated   # a scan by the CLI there, against a fake API
 make isolation-check # proof that the isolation holds
-make lint           # golangci-lint, pinned image
+make lint           # make spelling, then golangci-lint, pinned image
+make spelling       # American English in the tracked files
 make vuln           # govulncheck, pinned version
 make fmt-check      # gofmt
 make actionlint     # workflow and example lint, release workflow and action.yml checks, pinned images
@@ -52,16 +53,19 @@ images from it when it starts (see "Tool versions"), so a malformed file stops
 every target, not only the Docker ones. `test`, `test-isolated`,
 `run-isolated`, `vuln` and `fmt-check` run the Go toolchain (the two isolated
 ones only to ask its version). `test-isolated`, `run-isolated` and
-`isolation-check` need Docker and GNU tar. `lint`,
-`actionlint`, `shellcheck` and `release-check` need Docker: they run pinned images, with
-no network and the sources mounted read-only, so a local run checks with the
-same releases as CI. `actionlint` and `release-check` also need jq and bash
-4.4 or later, and `release-check` needs zip, unzip, tar, sha256sum, od, tr
-and git 2.32 or later besides (its tests set `GIT_CONFIG_GLOBAL`, which git reads
-since 2.32), and, except on a runner GitHub hosts, bubblewrap (`bwrap`),
-which exists for Linux only ([Isolated runs](#isolated-runs)). `isolation-check`
-needs it too. `make ci-local` needs all of these; before it starts it checks
-the bash version and that each tool is installed, not the git version.
+`isolation-check` need Docker and GNU tar. `lint`, `spelling`, `actionlint`,
+`shellcheck` and `release-check` need Docker: they run pinned images, with the
+sources mounted read-only and, except for the download of the spelling tool
+([Spelling](#spelling)), no network, so a local run checks with the same
+releases as CI. `spelling`, and so `lint`, also needs bash 4.4 or later, git
+2.38 or later, GNU tar, GNU sed, `xargs` and network access. `actionlint` and
+`release-check` also need jq and bash 4.4 or later, and `release-check` needs
+zip, unzip, tar, sha256sum, od, tr and git 2.32 or later besides (its tests set
+`GIT_CONFIG_GLOBAL`, which git reads since 2.32), and, except on a runner GitHub
+hosts, bubblewrap (`bwrap`), which exists for Linux only ([Isolated
+runs](#isolated-runs)). `isolation-check` needs it too. `make ci-local` needs
+all of these; before it starts it checks the bash version and that each tool is
+installed, not the git version.
 
 `make ci-local` checks out `HEAD` into a temporary worktree, so uncommitted
 changes play no part in what it checks (a malformed uncommitted
@@ -114,6 +118,42 @@ Every Go file and shell script starts with a `Copyright 2026 Genie Code` line
 and an `SPDX-License-Identifier: Apache-2.0` line (after the `#!` line in a
 script); a new file needs the same. A made-up domain name in a test or an
 example is under `example.com`.
+
+### Spelling
+
+Write American English everywhere. A name that an outside system defines, and
+a value that an earlier version used, is quoted as it is.
+
+`make spelling`, which `make lint` and so CI's `Lint` job run first, runs
+[misspell](https://github.com/golangci/misspell) (`MISSPELL_VERSION` in the
+`Makefile`, `-locale US`, with the words of `scripts/spelling-words.csv`) on
+the tracked files, Go files included. It first tests itself
+(`scripts/test-check-spelling.sh`). It needs Docker, bash 4.4 or later, git
+2.38 or later, GNU tar, GNU sed, `xargs` and network access: Go downloads and
+builds misspell in a container on the machine's network that is given no file
+of the repository; it runs in containers with no network.
+
+It does not read files or directories named like env files (`.env*`, `*.env`,
+`*.env.*`), `go.sum`, symlinks, its word and allow lists, or what misspell
+skips. It reads an ASCII apostrophe as a double quote, since misspell takes one
+as part of a word. misspell can miss a word glued to a digit or to an ASCII
+letter such as a format verb's (`colour2`, `%scolour`), a lowercase word right
+after a backslash, words inside camelCase and other mixed case, URLs, email
+addresses or dotted lowercase names, what follows a URL up to the next space,
+and, after a slash at the start of a line or after a space, a tab, `(`, `[` or
+another slash, the rest of that word or of the brackets on that line. It knows
+only the British spellings of its own US list and of the word list; one in
+neither is added to the word list, which every StateRadar repository keeps a
+copy of, so it is changed in all of them. All of this, as well as file and
+directory names, commit messages, pull request and ticket text and idioms,
+stays with review. The check also refuses most typos misspell knows.
+
+A line that has to keep its spelling is added to `scripts/spelling-allow.txt`
+as `path:line`, the line exactly as the file holds it; a finding prints that
+entry. It allows every line of that file with exactly that text, and no other
+line, and an entry that no finding uses fails the check. Never widen an
+exception to a word. A colon in the name of a file the check reads fails it,
+since one entry could then name lines of two files.
 
 ### Isolated runs
 
@@ -202,7 +242,8 @@ start has another network, as its stand-in for Docker sees it.
 `scripts/test-action.sh` reads what `make -n` prints for the check targets it
 names, and fails for a line there that starts with `docker run`, `create` or
 `build` and lacks `--network none`. Both guard against an accidental change;
-for the containers other scripts start, review is the control.
+for the containers other scripts start, review is the control, except those of
+`check-spelling.sh`, which its self-test reads.
 
 `make ci-local` runs the isolation check of the commit it checks. A branch cut
 before that check kept off bridge networks still runs the old one, so rebase
@@ -214,6 +255,8 @@ it. What `make ci-local` still runs directly on this machine, with its network
 and your files:
 
 - `make vuln`, which downloads and runs govulncheck.
+- `check-spelling.sh` and `test-check-spelling.sh`, with the git, tar and sed
+  they call; misspell itself runs only in containers.
 - `check-isolation.sh`, and `run-isolated.sh` and `run-sandboxed.sh` up to
   where the container or sandbox starts.
 - The other check scripts of `make actionlint` and `make release-check`:
@@ -713,14 +756,15 @@ expected to update the tags in its monthly grouped pull request (untried until
 its first one), with a cooldown of 7 days after Docker Hub last saw the tag
 pushed. Dependabot's own documentation for Docker (`docker/README.md` in
 dependabot-core) says that for an image on another registry it finds no
-publication date and allows the update, so no cooldown applies there (all five
+publication date and allows the update, so no cooldown applies there (all six
 images are on Docker Hub today). A tag on a registry can be pushed again, so
 an image can change without a change here, and the attestation of a release
 records the commit it was built from, not the image that built it. The
 actions in the workflows are pinned by version tag and updated by Dependabot
 too. Among the pins it does not read, and which are updated by hand, are the
-`govulncheck` version (`GOVULNCHECK_VERSION` in the `Makefile`), the Go
-version of the CI jobs (`go-version` in `.github/workflows/ci.yml`), the
+`govulncheck` version (`GOVULNCHECK_VERSION` in the `Makefile`), the misspell
+release (`MISSPELL_VERSION` there; its `golang` image is in
+`tools/Dockerfile`), the Go version of the CI jobs (`go-version` in `.github/workflows/ci.yml`), the
 runner label (`runs-on`), and the pins of the templates in `examples/`: the
 actions and the runner label of `examples/github-actions` (with the
 directory `/`, GitHub's documentation says Dependabot checks the workflow
