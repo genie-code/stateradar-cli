@@ -5,9 +5,9 @@
 # tool (tool_image), and the file exists because Dependabot updates the tags
 # in a Dockerfile and cannot read a Makefile. A new tool image is added here
 # and read through tool_image, not written as a literal in the Makefile.
-FROM golangci/golangci-lint:v2.15.0 AS golangci-lint
+FROM golangci/golangci-lint:v2.16.0 AS golangci-lint
 FROM rhysd/actionlint:1.7.12 AS actionlint
-FROM mikefarah/yq:4.54.3 AS yq
-FROM koalaman/shellcheck:v0.11.0 AS shellcheck
-FROM goreleaser/goreleaser:v2.20.4 AS goreleaser
+FROM mikefarah/yq:4.55.1 AS yq
+FROM koalaman/shellcheck:v0.12.0 AS shellcheck
+FROM goreleaser/goreleaser:v2.20.7 AS goreleaser
 FROM golang:1.27-alpine AS golang
